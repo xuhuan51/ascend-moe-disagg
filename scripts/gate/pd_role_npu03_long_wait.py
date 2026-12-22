@@ -92,7 +92,7 @@ server = [
     "--device", "npu", "--attention-backend", "ascend", "--quantization", "modelslim",
     "--trust-remote-code", "--dtype", "bfloat16", "--tp-size", "16", "--ep-size", env["PD_EP_SIZE"],
     "--context-length", os.environ.get("PD_CONTEXT_LENGTH", "4096"), "--chunked-prefill-size", os.environ.get("PD_CHUNKED_PREFILL_SIZE", "4096"),
-    "--max-running-requests", os.environ.get("PD_MAX_RUNNING_REQUESTS", "4"), "--max-total-tokens", os.environ.get("PD_MAX_TOTAL_TOKENS", "8192"), "--mem-fraction-static", "0.95",
+    "--max-running-requests", os.environ.get("PD_MAX_RUNNING_REQUESTS", "4"), "--max-total-tokens", os.environ.get("PD_MAX_TOTAL_TOKENS", "8192"), "--mem-fraction-static", os.environ.get("PREFILL_MEM_FRACTION", "0.90"),
     "--disable-shared-experts-fusion", "--disable-radix-cache", "--disable-cuda-graph",
     "--moe-a2a-backend", "deepep", "--deepep-mode", ("normal" if role == "prefill" else "low_latency"),
     "--skip-server-warmup", "--watchdog-timeout", "2400", "--enable-metrics",

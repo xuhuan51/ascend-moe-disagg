@@ -28,7 +28,8 @@ container = (private / "container").read_text().strip()
 node = env["SLURMD_NODENAME"]
 ip = socket.gethostbyname(node)
 rank = int(env["SLURM_PROCID"])
-role = "decode"
+group_rank = int(env.get("DECODE_GROUP_RANK", "0"))
+role = env.get("PD_ROLE", "decode").strip() or "decode"
 routes = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show"], text=True))
 iface = next(item["ifname"] for item in routes if any(a.get("local") == ip for a in item["addr_info"]))
 netns = os.readlink("/proc/self/ns/net")
@@ -78,20 +79,20 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "GLOO_SOCKET_IFNAME": iface, "HCCL_SOCKET_IFNAME": iface, "HCCL_IF_IP": ip, "SGLANG_HOST_IP": ip,
         "HCCL_BUFFSIZE": "1536",
         "DEEPEP_HCCL_BUFFSIZE": "1024", "HCCL_OP_EXPANSION_MODE": "AIV",
-        "HCCL_IF_BASE_PORT": str(42000 + int(job) % 4000 + rank * 5000),
+        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + 500 + (group_rank * 4 + rank) * 30),
         "HCCL_CONNECT_TIMEOUT": "1800", "HCCL_EXEC_TIMEOUT": "1800",
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",
-        "ASCEND_MF_TRANSFER_PROTOCOL": "sdma", "STREAMS_PER_DEVICE": "32",
+        "ASCEND_MF_TRANSFER_PROTOCOL": env.get("ASCEND_MF_TRANSFER_PROTOCOL", "sdma"), "STREAMS_PER_DEVICE": "32",
         "ASCEND_USE_FIA": "1", "SGLANG_NPU_USE_MULTI_STREAM": "1",
         "ASCEND_GLOBAL_LOG_LEVEL": "3", "HCCL_WHITELIST_DISABLE": "1",
         "SGLANG_SET_CPU_AFFINITY": "0", "PYTORCH_NPU_ALLOC_CONF": "expandable_segments:True",
         "TRANSFORMERS_OFFLINE": "1", "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1",
-        "ASCEND_MF_STORE_URL": env["STORE_URL"], "ASCEND_MF_LOG_LEVEL": "2",
+        "ASCEND_MF_STORE_URL": env.get("STORE_URL", ""), "ASCEND_MF_LOG_LEVEL": "2",
         "SGLANG_DISAGGREGATION_BOOTSTRAP_TIMEOUT": env.get("PD_BOOTSTRAP_TIMEOUT", "600"),
         "SGLANG_DISAGGREGATION_WAITING_TIMEOUT": env.get("PD_WAITING_TIMEOUT", "1800"),
         "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
-        "PD_ROLE": role, "PD_EP_SIZE": env["PD_EP_SIZE"], "ROLE_IP": ip, "PF_IP": env["PF_IP"], "DC_IP": env["DC_IP"],
+        "PD_ROLE": role, "PD_EP_SIZE": env["PD_EP_SIZE"], "ROLE_IP": ip, "PF_IP": env.get("PF_IP", ip), "DC_IP": env.get("DC_IP", ip),
         "NODE_RANK": env["SLURM_NODEID"], "NNODES": env["NNODES"],
         "TP_SIZE": env["TP_SIZE"], "DP_SIZE": env["DP_SIZE"],
         "DPA": env["DPA"], "DIST_INIT_ADDR": env["DIST_INIT_ADDR"],
@@ -106,9 +107,15 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "DECODE_MEM_FRACTION": env.get("DECODE_MEM_FRACTION", "0.90"),
         "DECODE_EXPERT_RECORDER_MODE": env.get("DECODE_EXPERT_RECORDER_MODE", ""),
         "DECODE_EXPERT_BALANCEDNESS_MODE": env.get("DECODE_EXPERT_BALANCEDNESS_MODE", "off"),
+        "ENABLE_RADIX_CACHE": env.get("ENABLE_RADIX_CACHE", "0"),
+        "PD_CHUNKED_PREFILL_SIZE": env.get("PD_CHUNKED_PREFILL_SIZE", "4096"),
+        "SPEC_ALGO": env.get("SPEC_ALGO", ""),
+        "SPEC_NUM_STEPS": env.get("SPEC_NUM_STEPS", ""),
+        "SPEC_EAGLE_TOPK": env.get("SPEC_EAGLE_TOPK", ""),
+        "SPEC_NUM_DRAFT_TOKENS": env.get("SPEC_NUM_DRAFT_TOKENS", ""),
         "SGLANG_TORCH_PROFILER_DIR": f"/tmp/pd-study/{os.path.relpath(job_dir, env['WORK'])}/profiler",
-        "SERVICE_PORT": env["SERVICE_PORT"], "BOOT_PORT": env["BOOT_PORT"],
-        "ROUTER_PORT": env["ROUTER_PORT"], "RUN_BASENAME": os.path.relpath(job_dir, env["WORK"]),
+        "SERVICE_PORT": env["SERVICE_PORT"], "BOOT_PORT": env.get("BOOT_PORT", "28964"),
+        "ROUTER_PORT": env.get("ROUTER_PORT", "31966"), "RUN_BASENAME": os.path.relpath(job_dir, env["WORK"]),
     }
     for key, value in fields.items():
         args.extend(("--env", f"{key}={value}"))

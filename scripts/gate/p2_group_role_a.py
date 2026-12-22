@@ -82,7 +82,7 @@ server = [
     '--chunked-prefill-size', os.environ.get('PD_CHUNKED_PREFILL_SIZE', '4096'),
     '--max-running-requests', os.environ.get('PD_MAX_RUNNING_REQUESTS', '4'),
     '--max-total-tokens', os.environ.get('PD_MAX_TOTAL_TOKENS', '8192'),
-    '--mem-fraction-static', '0.95',
+    '--mem-fraction-static', os.environ.get('PREFILL_MEM_FRACTION', '0.90'),
     '--disable-shared-experts-fusion',
     '--disable-radix-cache',
     '--disable-cuda-graph',

@@ -51,6 +51,9 @@ def wait_for(check, label, timeout):
     raise TimeoutError(label)
 
 
+pd_role = os.environ.get('PD_ROLE', 'decode').strip() or 'decode'
+is_nonpd = (pd_role == 'nonpd')
+deepep_mode = 'auto' if is_nonpd else 'low_latency'
 command = [
     sys.executable, '-m', 'sglang.launch_server',
     '--model-path', '/mnt',
@@ -75,15 +78,19 @@ command = [
     '--max-total-tokens', os.environ.get('PD_MAX_TOTAL_TOKENS', '8192'),
     '--mem-fraction-static', os.environ.get('DECODE_MEM_FRACTION', '0.90'),
     '--disable-shared-experts-fusion',
-    '--disable-radix-cache',
     '--moe-a2a-backend', 'deepep',
-    '--deepep-mode', 'low_latency',
+    '--deepep-mode', deepep_mode,
     '--skip-server-warmup', '--watchdog-timeout', '2400',
     '--enable-metrics',
-    '--disaggregation-mode', 'decode',
-    '--disaggregation-transfer-backend', 'ascend',
-    '--disaggregation-bootstrap-port', os.environ['BOOT_PORT'],
 ]
+if os.environ.get('ENABLE_RADIX_CACHE', '0') != '1':
+    command.append('--disable-radix-cache')
+if not is_nonpd:
+    command.extend([
+        '--disaggregation-mode', 'decode',
+        '--disaggregation-transfer-backend', 'ascend',
+        '--disaggregation-bootstrap-port', os.environ['BOOT_PORT'],
+    ])
 if os.environ.get('DECODE_ENABLE_GRAPH', '0') == '1':
     command.append('--disable-prefill-cuda-graph')
     tp_val = int(os.environ['TP_SIZE'])
@@ -112,10 +119,20 @@ if bal_mode and bal_mode != 'off':
     command.extend(['--expert-balancedness-report-mode', bal_mode])
 if os.environ['DPA'] == '1':
     command.append('--enable-dp-attention')
+spec_algo = os.environ.get('SPEC_ALGO', '').strip()
+if spec_algo:
+    command.extend(['--speculative-algorithm', spec_algo])
+    if os.environ.get('SPEC_NUM_STEPS', '').strip():
+        command.extend(['--speculative-num-steps', os.environ['SPEC_NUM_STEPS'].strip()])
+    if os.environ.get('SPEC_EAGLE_TOPK', '').strip():
+        command.extend(['--speculative-eagle-topk', os.environ['SPEC_EAGLE_TOPK'].strip()])
+    if os.environ.get('SPEC_NUM_DRAFT_TOKENS', '').strip():
+        command.extend(['--speculative-num-draft-tokens', os.environ['SPEC_NUM_DRAFT_TOKENS'].strip()])
 
-write_json(f'decode-node{rank}-command.json', {
+write_json(f'{pd_role}-node{rank}-command.json', {
     'command': command,
     'node': os.uname().nodename,
+    'pd_role': pd_role,
     'node_rank': rank,
     'nnodes': int(os.environ['NNODES']),
     'tp_size': int(os.environ['TP_SIZE']),
@@ -126,11 +143,11 @@ write_json(f'decode-node{rank}-command.json', {
 })
 
 try:
-    log_path = logs / f'decode-node{rank}.log'
+    log_path = logs / f'{pd_role}-node{rank}.log'
     with log_path.open('w') as log:
         child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                                  start_new_session=True)
-    print(f'EP32_START node={os.uname().nodename} rank={rank} endpoint={endpoint}', flush=True)
+    print(f'EP32_START role={pd_role} node={os.uname().nodename} rank={rank} endpoint={endpoint}', flush=True)
 
     if rank == 0:
         def master_ready():
@@ -138,19 +155,20 @@ try:
 
         wait_for(master_ready, 'master model_info', 7200)
         response = json.loads(get(endpoint + '/model_info'))
-        (run / 'decode-rank0-ready').touch()
+        (run / f'{pd_role}-rank0-ready').touch()
         nnodes_val = int(os.environ['NNODES'])
         for peer_r in range(1, nnodes_val):
-            wait_for(lambda r=peer_r: (run / f'decode-rank{r}-ready').exists(), f'rank {peer_r} process readiness', 180)
+            wait_for(lambda r=peer_r: (run / f'{pd_role}-rank{r}-ready').exists(), f'rank {peer_r} process readiness', 180)
         metrics = get(endpoint + '/metrics', timeout=20)
-        (logs / 'decode-rank0-metrics.prom').write_text(metrics)
+        (logs / f'{pd_role}-rank0-metrics.prom').write_text(metrics)
         peers = [
-            (run / f'decode-node{r}-host.txt').read_text().strip()
+            (run / f'{pd_role}-node{r}-host.txt').read_text().strip()
             for r in range(1, nnodes_val)
-            if (run / f'decode-node{r}-host.txt').exists()
+            if (run / f'{pd_role}-node{r}-host.txt').exists()
         ]
-        write_json('decode-group-ready.json', {
+        write_json(f'{pd_role}-group-ready.json', {
             'model_info': response,
+            'pd_role': pd_role,
             'node_rank_0': os.uname().nodename,
             'peer_nodes': peers,
             'endpoint': endpoint,
@@ -161,9 +179,9 @@ try:
         })
         (run / 'gate-ready').touch()
     else:
-        (run / f'decode-node{rank}-host.txt').write_text(os.uname().nodename)
-        wait_for(lambda: (run / 'decode-rank0-ready').exists(), 'rank 0 readiness', 7200)
-        (run / f'decode-rank{rank}-ready').touch()
+        (run / f'{pd_role}-node{rank}-host.txt').write_text(os.uname().nodename)
+        wait_for(lambda: (run / f'{pd_role}-rank0-ready').exists(), 'rank 0 readiness', 7200)
+        (run / f'{pd_role}-rank{rank}-ready').touch()
 
     while not (run / 'stop').exists():
         check_child()

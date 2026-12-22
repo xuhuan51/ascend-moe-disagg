@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "HCCL_CONNECT_TIMEOUT": "120", "HCCL_EXEC_TIMEOUT": "120",
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",
-        "ASCEND_MF_TRANSFER_PROTOCOL": "sdma", "STREAMS_PER_DEVICE": "32",
+        "ASCEND_MF_TRANSFER_PROTOCOL": env.get("ASCEND_MF_TRANSFER_PROTOCOL", "sdma"), "STREAMS_PER_DEVICE": "32",
         "ASCEND_USE_FIA": "1", "SGLANG_NPU_USE_MULTI_STREAM": "1",
         "ASCEND_GLOBAL_LOG_LEVEL": "3", "HCCL_WHITELIST_DISABLE": "1",
         "SGLANG_SET_CPU_AFFINITY": "0", "PYTORCH_NPU_ALLOC_CONF": "expandable_segments:True",
@@ -115,6 +115,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "PD_WAITING_TIMEOUT": env.get("PD_WAITING_TIMEOUT", "1800"),
         "PD_MAX_TOTAL_TOKENS": env.get("PD_MAX_TOTAL_TOKENS", "8192"),
         "PD_MAX_RUNNING_REQUESTS": env.get("PD_MAX_RUNNING_REQUESTS", "4"),
+        "PREFILL_MEM_FRACTION": env.get("PREFILL_MEM_FRACTION", "0.90"),
         "RUN_BASENAME": os.path.relpath(job_dir, env["WORK"]),
     }
     for key, value in fields.items():

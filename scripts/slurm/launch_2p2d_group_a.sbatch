@@ -6,6 +6,7 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=128
 #SBATCH --gres=npu:8
+#SBATCH --exclude=npu02
 #SBATCH --time=06:00:00
 #SBATCH --mem=850G
 #SBATCH --output=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/runs/launch_driver/bench-%j.log
