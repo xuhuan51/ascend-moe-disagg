@@ -494,6 +494,7 @@ def main():
     parser.add_argument("--group", default="C_ep32_dpa_on")
     parser.add_argument("--skip-agentx", action="store_true")
     parser.add_argument("--agentx-max-duration-s", type=float, default=7200.0)
+    parser.add_argument("--anchors-spec", default="", help="Comma-separated name:in:out:conc:nreq")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -514,14 +515,24 @@ def main():
     all_summaries = {"group": args.group, "workers_count": {"prefill": p_cnt, "decode": d_cnt}, "stages": []}
     try:
         all_summaries["stages"].append(run_smoke(args.router, endpoints, out_dir))
-        for name, in_tok, out_tok, conc, nreq in [
-            ("A1_8k1k", 8192, 1024, 1, 3),
-            ("A1_8k1k", 8192, 1024, 4, 8),
-            ("A1_8k1k", 8192, 1024, 8, 16),
-            ("A2_2560_4k", 2560, 4096, 1, 3),
-            ("A2_2560_4k", 2560, 4096, 4, 8),
-            ("A2_2560_4k", 2560, 4096, 8, 16),
-        ]:
+        if args.anchors_spec.strip():
+            anchors = []
+            for item in args.anchors_spec.replace(";", ",").replace("|", ",").split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                nm, it, ot, cc, nr = item.split(":")
+                anchors.append((nm, int(it), int(ot), int(cc), int(nr)))
+        else:
+            anchors = [
+                ("A1_8k1k", 8192, 1024, 1, 3),
+                ("A1_8k1k", 8192, 1024, 4, 8),
+                ("A1_8k1k", 8192, 1024, 8, 16),
+                ("A2_2560_4k", 2560, 4096, 1, 3),
+                ("A2_2560_4k", 2560, 4096, 4, 8),
+                ("A2_2560_4k", 2560, 4096, 8, 16),
+            ]
+        for name, in_tok, out_tok, conc, nreq in anchors:
             all_summaries["stages"].append(run_anchor_point(args.router, name, in_tok, out_tok, conc, nreq, out_dir))
         if not args.skip_agentx:
             all_summaries["stages"].append(run_agentx_replay(args.router, Path(args.workload), endpoints, out_dir, max_workers=16, max_duration_s=args.agentx_max_duration_s))

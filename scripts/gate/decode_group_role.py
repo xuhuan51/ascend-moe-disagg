@@ -139,13 +139,20 @@ try:
         wait_for(master_ready, 'master model_info', 7200)
         response = json.loads(get(endpoint + '/model_info'))
         (run / 'decode-rank0-ready').touch()
-        wait_for(lambda: (run / 'decode-rank1-ready').exists(), 'rank 1 process readiness', 120)
+        nnodes_val = int(os.environ['NNODES'])
+        for peer_r in range(1, nnodes_val):
+            wait_for(lambda r=peer_r: (run / f'decode-rank{r}-ready').exists(), f'rank {peer_r} process readiness', 180)
         metrics = get(endpoint + '/metrics', timeout=20)
         (logs / 'decode-rank0-metrics.prom').write_text(metrics)
+        peers = [
+            (run / f'decode-node{r}-host.txt').read_text().strip()
+            for r in range(1, nnodes_val)
+            if (run / f'decode-node{r}-host.txt').exists()
+        ]
         write_json('decode-group-ready.json', {
             'model_info': response,
             'node_rank_0': os.uname().nodename,
-            'node_rank_1': (run / 'decode-node1-host.txt').read_text().strip(),
+            'peer_nodes': peers,
             'endpoint': endpoint,
             'dpa': os.environ['DPA'] == '1',
             'tp_size': int(os.environ['TP_SIZE']),
@@ -154,9 +161,9 @@ try:
         })
         (run / 'gate-ready').touch()
     else:
-        (run / 'decode-node1-host.txt').write_text(os.uname().nodename)
+        (run / f'decode-node{rank}-host.txt').write_text(os.uname().nodename)
         wait_for(lambda: (run / 'decode-rank0-ready').exists(), 'rank 0 readiness', 7200)
-        (run / 'decode-rank1-ready').touch()
+        (run / f'decode-rank{rank}-ready').touch()
 
     while not (run / 'stop').exists():
         check_child()

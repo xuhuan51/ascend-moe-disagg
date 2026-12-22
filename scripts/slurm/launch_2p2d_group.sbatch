@@ -113,7 +113,7 @@ srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$P2_NODE" --gres=npu:8
 P2_PID=$!
 
 srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --cpus-per-task=128 --nodelist="${D0_NODE},${D1_NODE}" --gres=npu:8 --export=ALL \
-    env RUN_DIR="$RUN/decode" PD_EP_SIZE="$DECODE_EP" PD_MAX_TOTAL_TOKENS=131072 PD_MAX_RUNNING_REQUESTS=16 \
+    env RUN_DIR="$RUN/decode" PD_EP_SIZE="$DECODE_EP" PD_MAX_TOTAL_TOKENS="${DECODE_MAX_TOTAL_TOKENS:-131072}" PD_MAX_RUNNING_REQUESTS="${DECODE_MAX_RUNNING_REQUESTS:-16}" \
     /usr/bin/python3 "$ROOT/scripts/gate/run_decode_group_node.py" \
     > "$RUN/decode/srun.log" 2>&1 &
 D_PID=$!
@@ -178,6 +178,7 @@ echo "[$(date '+%F %T')] Starting benchmark suite ($GROUP_NAME)..."
     --out-dir "$RUN/bench" \
     --group "$GROUP_NAME" \
     --agentx-max-duration-s 7200 \
+    ${SUITE_EXTRA_ARGS:-} \
     > "$RUN/bench/suite.log" 2>&1
 RC=$?
 echo "[$(date '+%F %T')] Benchmark suite finished with exit code $RC"
