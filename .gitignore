@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.log
+*.out
+*.err
+*.prom
+*.sqlite
+*.tar.zst
+*.sqsh
+*.pt
+*.bin
+*.safetensors
+.DS_Store
+Thumbs.db
+runs/
+profiler/
+tmp/

@@ -1,0 +1,9 @@
+{
+  "dataset_name": "agentx-32k-selected-5plays",
+  "nfs_path": "/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/workloads/agentx-32k-selected-5plays.jsonl",
+  "lines": 410,
+  "requests": 409,
+  "dependency_edges": 484,
+  "sha256": "df0f38d36636f5f1b454bda9842fb79d7830519b7b6f7ef28a171b4753c37e91",
+  "notes": "Frozen 5-play AgentX 32K shape subset; raw file stays on NFS and is not committed to Git."
+}
