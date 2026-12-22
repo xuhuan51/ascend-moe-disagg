@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "PD_MAX_RUNNING_REQUESTS": env.get("PD_MAX_RUNNING_REQUESTS", "4"),
         "DECODE_ENABLE_GRAPH": env.get("DECODE_ENABLE_GRAPH", "0"),
         "DECODE_GRAPH_MAX_BS": env.get("DECODE_GRAPH_MAX_BS", "16"),
-        "DECODE_GRAPH_BS_LIST": env.get("DECODE_GRAPH_BS_LIST", "1,2,4,8,16"),
+        "DECODE_GRAPH_BS_LIST": env.get("DECODE_GRAPH_BS_LIST", "16"),
         "DECODE_MEM_FRACTION": env.get("DECODE_MEM_FRACTION", "0.90"),
         "DECODE_EXPERT_RECORDER_MODE": env.get("DECODE_EXPERT_RECORDER_MODE", ""),
         "DECODE_EXPERT_BALANCEDNESS_MODE": env.get("DECODE_EXPERT_BALANCEDNESS_MODE", "off"),

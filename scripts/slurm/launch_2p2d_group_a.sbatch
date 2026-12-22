@@ -58,8 +58,8 @@ export PD_WAITING_TIMEOUT=1800
 export PD_MAX_TOTAL_TOKENS=65536
 export PD_MAX_RUNNING_REQUESTS=8
 export DECODE_ENABLE_GRAPH="${DECODE_ENABLE_GRAPH:-1}"
-export DECODE_GRAPH_MAX_BS="${DECODE_GRAPH_MAX_BS:-8}"
-export DECODE_GRAPH_BS_LIST="${DECODE_GRAPH_BS_LIST:-1,2,4,8}"
+export DECODE_GRAPH_MAX_BS="${DECODE_GRAPH_MAX_BS:-16}"
+export DECODE_GRAPH_BS_LIST="${DECODE_GRAPH_BS_LIST:-16}"
 export DECODE_MEM_FRACTION="${DECODE_MEM_FRACTION:-0.90}"
 export DECODE_EXPERT_RECORDER_MODE="${DECODE_EXPERT_RECORDER_MODE:-}"
 export DECODE_EXPERT_BALANCEDNESS_MODE="${DECODE_EXPERT_BALANCEDNESS_MODE:-off}"
@@ -182,6 +182,13 @@ if [[ "$RC" -eq 0 && "$RUN_POST_PROBES" == "1" ]]; then
             --workload "$ROOT/workloads/agentx-32k-selected-5plays.jsonl" \
             --num-requests 16 --concurrency 4 --max-tokens 64 \
             --out "$RUN/bench/ep_balance_probe.json" >> "$RUN/bench/suite.log" 2>&1 || true
+    fi
+    if [[ -f "$ROOT/scripts/telemetry/trace_probe.py" ]]; then
+        echo "[$(date '+%F %T')] Running independent 8-step Decode trace probe window..."
+        /usr/bin/python3 "$ROOT/scripts/telemetry/trace_probe.py" \
+            --router "$ROUTER_URL" --decode "http://${D1_IP}:${SERVICE_PORT}" \
+            --num-steps 8 --concurrency 4 \
+            --out "$RUN/bench/trace_probe.json" >> "$RUN/bench/suite.log" 2>&1 || true
     fi
 fi
 exit $RC

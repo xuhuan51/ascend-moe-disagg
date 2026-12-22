@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -85,12 +86,21 @@ command = [
 ]
 if os.environ.get('DECODE_ENABLE_GRAPH', '0') == '1':
     command.append('--disable-prefill-cuda-graph')
-    max_bs = os.environ.get('DECODE_GRAPH_MAX_BS', '16')
-    command.extend(['--cuda-graph-max-bs-decode', max_bs])
-    bs_list = [x.strip() for x in os.environ.get('DECODE_GRAPH_BS_LIST', '').split(',') if x.strip()]
-    if bs_list:
+    tp_val = int(os.environ['TP_SIZE'])
+    dp_val = int(os.environ['DP_SIZE'])
+    attn_tp = tp_val // dp_val if os.environ['DPA'] == '1' else tp_val
+    max_bs = max(int(os.environ.get('DECODE_GRAPH_MAX_BS', str(attn_tp))), attn_tp)
+    if max_bs % attn_tp != 0:
+        max_bs = ((max_bs + attn_tp - 1) // attn_tp) * attn_tp
+    command.extend(['--cuda-graph-max-bs-decode', str(max_bs)])
+    raw_bs = os.environ.get('DECODE_GRAPH_BS_LIST', '').strip()
+    if raw_bs and raw_bs.lower() != 'auto':
+        bs_vals = [int(x) for x in re.split(r'[,:\s]+', raw_bs) if x.strip().isdigit()]
+        bs_vals = sorted({b for b in bs_vals if b > 0 and b <= max_bs and b % attn_tp == 0})
+        if not bs_vals:
+            bs_vals = [max_bs]
         command.append('--cuda-graph-bs-decode')
-        command.extend(bs_list)
+        command.extend(str(b) for b in bs_vals)
 else:
     command.append('--disable-cuda-graph')
 
