@@ -85,6 +85,8 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",
         "ASCEND_MF_TRANSFER_PROTOCOL": "sdma", "STREAMS_PER_DEVICE": "32",
+        "ASCEND_USE_FIA": "1", "SGLANG_NPU_USE_MULTI_STREAM": "1",
+        "ASCEND_GLOBAL_LOG_LEVEL": "3", "HCCL_WHITELIST_DISABLE": "1",
         "SGLANG_SET_CPU_AFFINITY": "0", "PYTORCH_NPU_ALLOC_CONF": "expandable_segments:True",
         "TRANSFORMERS_OFFLINE": "1", "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1",
         "ASCEND_MF_STORE_URL": env["STORE_URL"], "ASCEND_MF_LOG_LEVEL": "2",
