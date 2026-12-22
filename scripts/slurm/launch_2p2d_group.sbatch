@@ -4,6 +4,7 @@
 #SBATCH --nodes=4
 #SBATCH --ntasks=4
 #SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=128
 #SBATCH --gres=npu:8
 #SBATCH --time=06:00:00
 #SBATCH --mem=850G
@@ -101,17 +102,17 @@ touch "$RUN/p1/decode-ready"
 
 echo "[$(date '+%F %T')] Launching 2P2D ($GROUP_NAME) on P1=$P1_NODE($P1_IP) P2=$P2_NODE($P2_IP) D=$D0_NODE($D0_IP),$D1_NODE($D1_IP)"
 
-srun --nodes=1 --ntasks=1 --nodelist="$P1_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$P1_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/p1" /usr/bin/python3 "$ROOT/scripts/gate/run_prefill_node_npu03.py" \
     > "$RUN/p1/srun.log" 2>&1 &
 P1_PID=$!
 
-srun --nodes=1 --ntasks=1 --nodelist="$P2_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$P2_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/p2" /usr/bin/python3 "$ROOT/scripts/gate/run_prefill2_node_npu03.py" \
     > "$RUN/p2/srun.log" 2>&1 &
 P2_PID=$!
 
-srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --nodelist="${D0_NODE},${D1_NODE}" --gres=npu:8 --export=ALL \
+srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --cpus-per-task=128 --nodelist="${D0_NODE},${D1_NODE}" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/decode" PD_EP_SIZE="$DECODE_EP" PD_MAX_TOTAL_TOKENS=131072 PD_MAX_RUNNING_REQUESTS=16 \
     /usr/bin/python3 "$ROOT/scripts/gate/run_decode_group_node.py" \
     > "$RUN/decode/srun.log" 2>&1 &

@@ -4,6 +4,7 @@
 #SBATCH --nodes=4
 #SBATCH --ntasks=4
 #SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=128
 #SBATCH --gres=npu:8
 #SBATCH --time=06:00:00
 #SBATCH --mem=850G
@@ -89,23 +90,23 @@ echo "$D2_NODE" > "$RUN/d2/decode-node1-host.txt"
 
 echo "[$(date '+%F %T')] Launching Group A (2P + 2xEP16 D) on P1=$P1_NODE($P1_IP) P2=$P2_NODE($P2_IP) D1=$D1_NODE($D1_IP) D2=$D2_NODE($D2_IP)"
 
-srun --nodes=1 --ntasks=1 --nodelist="$P1_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$P1_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/p1" /usr/bin/python3 "$ROOT/scripts/gate/run_prefill_node_npu03.py" \
     > "$RUN/p1/srun.log" 2>&1 &
 P1_PID=$!
 
-srun --nodes=1 --ntasks=1 --nodelist="$P2_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$P2_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/p2" /usr/bin/python3 "$ROOT/scripts/gate/run_prefill2_node_a.py" \
     > "$RUN/p2/srun.log" 2>&1 &
 P2_PID=$!
 
-srun --nodes=1 --ntasks=1 --nodelist="$D1_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$D1_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/d1" NNODES=1 TP_SIZE=16 DP_SIZE=1 DPA=0 PD_EP_SIZE=16 DIST_INIT_ADDR="${D1_IP}:37464" \
     /usr/bin/python3 "$ROOT/scripts/gate/run_decode_group_node.py" \
     > "$RUN/d1/srun.log" 2>&1 &
 D1_PID=$!
 
-srun --nodes=1 --ntasks=1 --nodelist="$D2_NODE" --gres=npu:8 --export=ALL \
+srun --nodes=1 --ntasks=1 --cpus-per-task=128 --nodelist="$D2_NODE" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/d2" NNODES=1 TP_SIZE=16 DP_SIZE=1 DPA=0 PD_EP_SIZE=16 DIST_INIT_ADDR="${D2_IP}:37464" \
     /usr/bin/python3 "$ROOT/scripts/gate/run_decode_group_node.py" \
     > "$RUN/d2/srun.log" 2>&1 &
