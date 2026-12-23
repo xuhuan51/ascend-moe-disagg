@@ -1,0 +1,328 @@
+--- patches/sglang/expert_location_updater.py.orig	2026-12-23 10:34:38.861714675 +0800
++++ patches/sglang/expert_location_updater.py	2026-12-23 13:52:06.414889174 +0800
+@@ -12,8 +12,9 @@
+ # limitations under the License.
+ # ==============================================================================
+ import logging
++import os
+ from collections import defaultdict
+-from typing import Dict, List, Optional, Tuple
++from typing import Dict, List, NamedTuple, Optional, Tuple
+ 
+ import einops
+ import torch
+@@ -28,12 +29,251 @@
+ )
+ from sglang.srt.runtime_context import get_device
+ from sglang.srt.utils import get_bool_env_var
++from sglang.srt.utils.common import is_npu
+ 
+ logger = logging.getLogger(__name__)
+ 
+ 
+ _LOG_INPUT = get_bool_env_var("SGLANG_EXPERT_LOCATION_UPDATER_LOG_INPUT")
+ 
++# Backport of upstream sglang/srt/hardware_backend/npu/eplb.py for 0.5.20.dev388
++_NPU_FORMAT_NCHW = 0
++_NPU_FORMAT_ND = 2
++_NPU_BASE_FORMATS = (_NPU_FORMAT_NCHW, _NPU_FORMAT_ND)
++_NPU_SUPPORTED_NZ_FORMATS = (29, 50, 51, 52, 53, 54)
++_NPU_NZ_EXPERT_WEIGHT_NDIM = 3
++
++
++def _npu_get_format_id(tensor: torch.Tensor) -> int:
++    import torch_npu
++
++    fmt = torch_npu.get_npu_format(tensor)
++    if isinstance(fmt, int):
++        return fmt
++    val = getattr(fmt, "value", None)
++    if isinstance(val, int):
++        return val
++    return int(fmt)
++
++
++class _NpuExpertStorageLayout(NamedTuple):
++    shape: Tuple[int, ...]
++    dtype: torch.dtype
++    device: torch.device
++    total_experts: int
++    storage_bytes: int
++    npu_format: int
++    needs_storage_alias: bool
++
++    @property
++    def expert_byte_shape(self) -> Tuple[int, int]:
++        return self.shape[0], self.storage_bytes // self.total_experts
++
++
++def _npu_validated_full_storage_tensor(weight: torch.Tensor) -> torch.Tensor:
++    import torch_npu
++
++    if weight.numel() == 0 or weight.ndim == 0 or weight.storage_offset() != 0:
++        raise ValueError("NPU EPLB requires a full expert tensor or its expert prefix.")
++    expert_elements = 1
++    for stride, size in sorted(zip(weight.stride()[1:], weight.shape[1:])):
++        if size > 1:
++            if stride != expert_elements:
++                raise ValueError("NPU EPLB requires dense storage within each expert.")
++            expert_elements *= size
++    if weight.stride(0) != expert_elements:
++        raise ValueError("NPU EPLB requires an outermost, contiguous expert axis.")
++    return torch_npu._C._tensor_construct_from_storage(weight.untyped_storage())
++
++
++def _npu_validate_nz_expert_blocks(
++    weight: torch.Tensor, full_storage_tensor: torch.Tensor, storage_elements: int
++) -> int:
++    if (
++        full_storage_tensor.ndim != _NPU_NZ_EXPERT_WEIGHT_NDIM
++        or weight.ndim != _NPU_NZ_EXPERT_WEIGHT_NDIM
++    ):
++        raise ValueError("NPU EPLB requires 3D batched NZ expert weights.")
++    if (
++        weight.stride(0) * weight.element_size()
++        != full_storage_tensor.stride(0) * full_storage_tensor.element_size()
++        or full_storage_tensor.numel() * full_storage_tensor.element_size()
++        != full_storage_tensor.shape[0] * weight.stride(0) * weight.element_size()
++    ):
++        raise ValueError("NPU EPLB requires the original NZ expert blocks.")
++    total_experts = full_storage_tensor.shape[0]
++    if total_experts <= 0 or storage_elements % total_experts:
++        raise ValueError("NPU EPLB requires equal physical NZ expert blocks.")
++    return total_experts
++
++
++def _npu_expert_storage_layout(weight: torch.Tensor) -> _NpuExpertStorageLayout:
++    import torch_npu
++
++    full_storage_tensor = _npu_validated_full_storage_tensor(weight)
++    storage_elements = torch_npu.get_storage_size(full_storage_tensor)
++    npu_format = _npu_get_format_id(full_storage_tensor)
++    if npu_format not in _NPU_BASE_FORMATS and npu_format not in _NPU_SUPPORTED_NZ_FORMATS:
++        raise ValueError(f"NPU EPLB does not support storage format {npu_format}.")
++    storage_bytes = storage_elements * full_storage_tensor.element_size()
++    allocated_bytes = full_storage_tensor.untyped_storage().nbytes()
++    if (
++        storage_elements <= 0
++        or storage_elements < full_storage_tensor.numel()
++        or storage_bytes > allocated_bytes
++    ):
++        raise ValueError(
++            f"NPU EPLB invalid storage capacity: {storage_elements=} {allocated_bytes=}"
++        )
++    if npu_format in _NPU_BASE_FORMATS:
++        if storage_elements != full_storage_tensor.numel():
++            raise ValueError("NPU EPLB requires base-format storage without padding.")
++        bytes_per_expert = weight.stride(0) * weight.element_size()
++        if storage_bytes % bytes_per_expert:
++            raise ValueError("NPU EPLB requires complete expert blocks in ND storage.")
++        total_experts = storage_bytes // bytes_per_expert
++    else:
++        total_experts = _npu_validate_nz_expert_blocks(
++            weight, full_storage_tensor, storage_elements
++        )
++    if weight.shape[0] > total_experts:
++        raise ValueError("NPU EPLB routed experts exceed allocated experts.")
++    return _NpuExpertStorageLayout(
++        shape=tuple(weight.shape),
++        dtype=weight.dtype,
++        device=weight.device,
++        total_experts=total_experts,
++        storage_bytes=storage_bytes,
++        npu_format=npu_format,
++        needs_storage_alias=(
++            npu_format not in _NPU_BASE_FORMATS or not weight.is_contiguous()
++        ),
++    )
++
++
++def _npu_expert_storage_view(
++    weight: torch.Tensor, layout: _NpuExpertStorageLayout
++) -> torch.Tensor:
++    if not layout.needs_storage_alias:
++        return weight.view(torch.uint8).view(layout.expert_byte_shape)
++
++    import torch_npu
++
++    storage = torch_npu._C._construct_storage_from_data_pointer(
++        weight.data_ptr(),
++        weight.device,
++        layout.storage_bytes,
++    )
++    _, bytes_per_expert = layout.expert_byte_shape
++    view = torch_npu._C._construct_NPU_Tensor_From_Storage_And_Metadata(
++        {
++            "dtype": torch.uint8,
++            "size": layout.expert_byte_shape,
++            "stride": (bytes_per_expert, 1),
++            "storage_offset": 0,
++            "npu_format": _NPU_FORMAT_ND,
++        },
++        storage,
++    )
++    view._eplb_weight_owner = weight
++    weight.record_stream(torch.npu.current_stream())
++    return view
++
++
++def _npu_rank_may_send_experts(
++    old_placement: List[int], new_placement: List[int], local_slots: slice
++) -> bool:
++    local_experts = set(old_placement[local_slots])
++    return any(
++        old != new and new in local_experts
++        for old, new in zip(old_placement, new_placement)
++    )
++
++
++def _npu_migrate_expert_weights(
++    weights_by_layer: Dict[int, List[torch.Tensor]],
++    old_metadata: ExpertLocationMetadata,
++    new_metadata: ExpertLocationMetadata,
++    layer_ids: List[int],
++    nnodes: int,
++    rank: int,
++    log_metrics: bool,
++) -> Dict[int, List[int]]:
++    from sglang.srt.distributed.parallel_state import get_tp_group
++
++    old_placements = old_metadata.physical_to_logical_map_cpu
++    new_placements = new_metadata.physical_to_logical_map_cpu
++    elastic_ep_enabled = ElasticEPStateManager.instance() is not None
++    changed_layer_ids = layer_ids
++    if not elastic_ep_enabled:
++        changed_layer_ids = [
++            layer
++            for layer in layer_ids
++            if not torch.equal(old_placements[layer], new_placements[layer])
++        ]
++    if not changed_layer_ids:
++        return {}
++
++    num_local_experts = old_metadata.num_local_physical_experts
++    start = rank * num_local_experts
++    local_slots = slice(start, start + num_local_experts)
++    local_update_plan = []
++    for layer in changed_layer_ids:
++        old_p = old_placements[layer].tolist()
++        new_p = new_placements[layer].tolist()
++        if (
++            not elastic_ep_enabled
++            and old_p[local_slots] == new_p[local_slots]
++            and not _npu_rank_may_send_experts(old_p, new_p, local_slots)
++        ):
++            continue
++        local_update_plan.append((layer, old_p, new_p))
++
++    tp_group = get_tp_group()
++    group = tp_group.device_group
++    world_size = torch.distributed.get_world_size(group)
++    sample_weights = weights_by_layer[changed_layer_ids[0]]
++    layouts = [_npu_expert_storage_layout(w) for w in sample_weights]
++    if not local_update_plan:
++        return {}
++
++    temp_buffers = [
++        torch.empty(layout.expert_byte_shape, dtype=torch.uint8, device=layout.device)
++        for layout in layouts
++    ]
++    import time as _time
++    _t0 = _time.monotonic()
++    missing_experts_by_layer: Dict[int, List[int]] = {}
++    for _idx, (layer, old_p, new_p) in enumerate(local_update_plan):
++        weights = weights_by_layer[layer]
++        migration_weights = [
++            _npu_expert_storage_view(w, layout)
++            for w, layout in zip(weights, layouts)
++        ]
++        missing_experts: List[int] = []
++        update_expert_weights_single_layer(
++            routed_experts_weights=migration_weights,
++            temp_buffers=temp_buffers,
++            old_physical_to_logical_map=old_p,
++            new_physical_to_logical_map=new_p,
++            num_local_physical_experts=num_local_experts,
++            num_gpu_per_node=world_size // nnodes,
++            rank=rank,
++            world_size=world_size,
++            missing_logical_experts_info=missing_experts,
++            log_metrics=log_metrics,
++            group=group,
++        )
++        torch.npu.synchronize()
++        del migration_weights
++        if missing_experts:
++            missing_experts_by_layer[layer] = missing_experts
++        if rank == 0 and ((_idx + 1) % 15 == 0 or _idx + 1 == len(local_update_plan)):
++            logger.info(
++                f"[EPLB NPU] migrated layer={layer} ({_idx + 1}/{len(local_update_plan)}) elapsed={_time.monotonic() - _t0:.2f}s"
++            )
++    return missing_experts_by_layer
++
+ 
+ class ExpertLocationUpdater:
+     def __init__(self):
+@@ -145,6 +385,17 @@
+ ):
+     log_metrics = get_bool_env_var("SGLANG_EXPERT_LOCATION_UPDATER_LOG_METRICS")
+ 
++    if is_npu():
++        return _npu_migrate_expert_weights(
++            weights_by_layer=routed_experts_weights_of_layer,
++            old_metadata=old_expert_location_metadata,
++            new_metadata=new_expert_location_metadata,
++            layer_ids=update_layer_ids,
++            nnodes=nnodes,
++            rank=rank,
++            log_metrics=log_metrics,
++        )
++
+     temp_buffers = create_temp_buffers(
+         routed_experts_weights_of_layer[update_layer_ids[0]]
+     )
+@@ -194,6 +445,7 @@
+     missing_logical_experts_info: Optional[List[int]] = None,
+     debug: bool = False,
+     log_metrics: bool = False,
++    group: Optional[torch.distributed.ProcessGroup] = None,
+ ):
+     assert all(
+         tensor.shape[0] == num_local_physical_experts
+@@ -356,6 +608,7 @@
+                         op=torch.distributed.irecv,
+                         tensor=_get_tensor(temp_buffers, i, dst_expert_location),
+                         peer=src_rank,
++                        group=group,
+                     )
+                     for i in range(num_tensors)
+                 ],
+@@ -406,6 +659,7 @@
+                             routed_experts_weights, i, src_expert_location
+                         ),
+                         peer=dst_rank,
++                        group=group,
+                     )
+                     for dst_rank in all_dst_ranks
+                     for i in range(num_tensors)
+@@ -491,6 +745,11 @@
+         # (based on num_physical_experts) so matching send/recv pairs land in
+         # the same batch. Set batch_chunk_size >= num_physical_experts to disable.
+         batch_chunk_size = envs.SGLANG_EPLB_P2P_BATCH_CHUNK_SIZE.get()
++        if is_npu() and "SGLANG_EPLB_P2P_BATCH_CHUNK_SIZE" not in os.environ:
++            # Ascend CANN 9.0 HCCL batch_isend_irecv deadlocks on multi-peer cyclic 25MB+
++            # transfers when chunk_size > 1; chunk_size=1 guarantees a cycle-free 1-to-N
++            # bipartite star per logical expert (~21 ms/layer across 64 Dies / 4 nodes).
++            batch_chunk_size = 1
+         ops_by_expert = {eid: ops for eid, ops in sorted_infos}
+         for start in range(0, num_physical_experts, batch_chunk_size):
+             batch_ops = []
+@@ -503,6 +762,8 @@
+                 reqs = torch.distributed.batch_isend_irecv(batch_ops)
+                 for req in reqs:
+                     req.wait()
++                if is_npu():
++                    torch.npu.synchronize()
+ 
+     def _execute_buffer2weight_copies(buffer2weight_copy_infos):
+         for (

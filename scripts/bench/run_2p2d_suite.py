@@ -8,7 +8,9 @@ import concurrent.futures
 import hashlib
 import json
 import math
+import os
 import random
+import sys
 import threading
 import time
 import urllib.request
@@ -638,7 +640,7 @@ def run_agentx_replay(router_url: str, workload_path: Path, endpoints: dict, out
             (replay_dir / f"{k}-after.prom").write_text(raw, encoding="utf-8")
         except Exception as exc:
             print(f"[AGENTX WARN] failed after metrics for {k}: {exc!r}", flush=True)
-    summary = {"stage": "agentx_replay", "workload_header": header, "target_requests": len(records), "stats": summarize_rows(rows, wall), "metrics_before": {k: parse_transfer_metrics(v) for k, v in before.items()}, "metrics_after": {k: parse_transfer_metrics(v) for k, v in after.items()}}
+    summary = {"stage": "agentx_replay", "workload_header": header, "target_requests": len(records), "hard_timed_out": hard_timed_out, "stats": summarize_rows(rows, wall), "metrics_before": {k: parse_transfer_metrics(v) for k, v in before.items()}, "metrics_after": {k: parse_transfer_metrics(v) for k, v in after.items()}}
     (replay_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"[AGENTX DONE] ok={summary['stats']['success_count']}/{len(rows)} wall={wall:.1f}s out_tps={summary['stats']['output_tok_per_s']:.1f} ttft_p50={summary['stats']['ttft_p50_s']} tpot_p50_ms={summary['stats']['tpot_p50_ms']}", flush=True)
     return summary
@@ -734,6 +736,10 @@ def main():
         poller.stop()
         all_summaries["poller"] = {"samples": poller.samples, "errors": poller.errors}
         (out_dir / "suite_summary.json").write_text(json.dumps(all_summaries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if any(s.get("hard_timed_out") for s in all_summaries.get("stages", []) if isinstance(s, dict)):
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(0)
 
 
 if __name__ == "__main__":

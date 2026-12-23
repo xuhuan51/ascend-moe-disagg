@@ -114,9 +114,26 @@ else:
 rec_mode = os.environ.get('DECODE_EXPERT_RECORDER_MODE', '').strip()
 if rec_mode:
     command.extend(['--expert-distribution-recorder-mode', rec_mode])
+rec_buf = os.environ.get('DECODE_EXPERT_RECORDER_BUFFER_SIZE', '').strip()
+if rec_buf:
+    command.extend(['--expert-distribution-recorder-buffer-size', rec_buf])
 bal_mode = os.environ.get('DECODE_EXPERT_BALANCEDNESS_MODE', 'off').strip()
 if bal_mode and bal_mode != 'off':
     command.extend(['--expert-balancedness-report-mode', bal_mode])
+if os.environ.get('DECODE_ENABLE_EPLB', '0') == '1':
+    command.append('--enable-eplb')
+red_exp = os.environ.get('DECODE_EP_REDUNDANT_EXPERTS', '').strip()
+if red_exp and red_exp != '0':
+    command.extend(['--ep-num-redundant-experts', red_exp])
+eplb_iters = os.environ.get('DECODE_EPLB_REBALANCE_ITERS', '').strip()
+if eplb_iters:
+    command.extend(['--eplb-rebalance-num-iterations', eplb_iters])
+eplb_algo = os.environ.get('DECODE_EPLB_ALGORITHM', '').strip()
+if eplb_algo:
+    command.extend(['--eplb-algorithm', eplb_algo])
+init_loc = os.environ.get('DECODE_INIT_EXPERT_LOCATION', '').strip()
+if init_loc:
+    command.extend(['--init-expert-location', init_loc])
 if os.environ['DPA'] == '1':
     command.append('--enable-dp-attention')
 spec_algo = os.environ.get('SPEC_ALGO', '').strip()

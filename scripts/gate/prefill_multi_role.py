@@ -97,6 +97,14 @@ server = [
 ]
 if os.environ.get("PREFILL_ENABLE_RADIX_CACHE", "0") != "1":
     server.append("--disable-radix-cache")
+if os.environ.get("PREFILL_ENABLE_HICACHE", "0") == "1":
+    server.append("--enable-hierarchical-cache")
+    if os.environ.get("PREFILL_HICACHE_RATIO", "").strip():
+        server.extend(["--hicache-ratio", os.environ["PREFILL_HICACHE_RATIO"].strip()])
+    if os.environ.get("PREFILL_HICACHE_IO_BACKEND", "").strip():
+        server.extend(["--hicache-io-backend", os.environ["PREFILL_HICACHE_IO_BACKEND"].strip()])
+    if os.environ.get("PREFILL_HICACHE_WRITE_POLICY", "").strip():
+        server.extend(["--hicache-write-policy", os.environ["PREFILL_HICACHE_WRITE_POLICY"].strip()])
 
 spec_algo = os.environ.get("SPEC_ALGO", "").strip()
 if spec_algo:
@@ -156,6 +164,14 @@ try:
                 router_cmd.extend(["--decode-policy", d_pol])
         else:
             router_cmd.extend(["--policy", os.environ.get("P2_ROUTER_POLICY", "round_robin")])
+        if os.environ.get("P2_ROUTER_CACHE_THRESHOLD", "").strip():
+            router_cmd.extend(["--cache-threshold", os.environ["P2_ROUTER_CACHE_THRESHOLD"].strip()])
+        if os.environ.get("P2_ROUTER_BALANCE_ABS_THRESHOLD", "").strip():
+            router_cmd.extend(["--balance-abs-threshold", os.environ["P2_ROUTER_BALANCE_ABS_THRESHOLD"].strip()])
+        if os.environ.get("P2_ROUTER_BALANCE_REL_THRESHOLD", "").strip():
+            router_cmd.extend(["--balance-rel-threshold", os.environ["P2_ROUTER_BALANCE_REL_THRESHOLD"].strip()])
+        if os.environ.get("P2_ROUTER_DISABLE_CB", "0") == "1":
+            router_cmd.append("--disable-circuit-breaker")
         for purl in prefill_urls:
             router_cmd.extend(["--prefill", purl, boot_port])
         for durl in decode_urls:

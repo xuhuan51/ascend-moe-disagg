@@ -1,0 +1,127 @@
+{
+  "generated_at": "2026-12-23T15:38:00+08:00",
+  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Online Dynamic EPLB-64 (14382/14383/14405) & L2 HiCache Ablation (14353/14387)",
+  "upstream_prs": [
+    {
+      "pr": 60754,
+      "url": "https://github.com/sgl-project/sglang/pull/60754",
+      "title": "[Fix] eplb: Fail fast when eplb_rebalance_num_iterations < expert_distribution_recorder_buffer_size"
+    },
+    {
+      "pr": 60808,
+      "url": "https://github.com/sgl-project/sglang/pull/60808",
+      "title": "[Fix] [NPU] eplb: Default P2P batch chunk size to 1 and synchronize per chunk on Ascend HCCL"
+    }
+  ],
+  "microbench_14382_64die_ab": {
+    "job_id": "14382",
+    "nodes": ["npu03", "npu04", "npu05", "npu06"],
+    "world_size": 64,
+    "layers": 5,
+    "physical_experts": 320,
+    "expert_byte_shapes": {"w13_bytes": 25165824, "w2_bytes": 12582912},
+    "chunk_1_fix": {
+      "prewarm_s": 46.0,
+      "layers_passed": 5,
+      "verified_byte_exact": true,
+      "layer0_s": 0.406,
+      "steady_ms_per_layer": [21, 26],
+      "total_s": 0.528,
+      "exit_code": 0
+    },
+    "chunk_32_default": {
+      "prewarm_s": 46.13,
+      "layers_passed": 0,
+      "status": "DEADLOCKED on layer 0",
+      "exit_code": 124
+    }
+  },
+  "steady_state_decode_dp0_median_tps": {
+    "14292_no_eplb_base": {"max_bs": 64, "max_dp_tps": 831.1, "bs32": 564.1, "bs48": 644.2, "bs60": 761.0, "bs64": 824.2},
+    "14383_eplb_debug_tax": {"max_bs": 64, "max_dp_tps": 851.3, "bs32": 539.5, "bs48": 632.9, "bs64": 848.8},
+    "14405_eplb_tuned_L5": {"max_bs": 84, "max_dp_tps": 972.5, "bs32": 535.3, "bs48": 649.2, "bs60": 798.0, "bs64": 846.0, "bs72": 841.7, "bs80": 948.0}
+  },
+  "runs": {
+    "14353": {
+      "run_dir": "runs/20261223T1140_M_4p4d_ep64_hicache_bounded_job14353",
+      "group": "M_4p4d_ep64_hicache_bounded",
+      "notes": "L1 Radix + L2 HiCache (write_through, ratio=4.0, kernel_ascend), cache_aware bounded overflow (abs=2, rel=1.5), AgentX 32K 25-min window; cache hit rate 76.1%",
+      "config": {
+        "prefill_nodes": ["npu05", "npu06", "npu07", "npu08"],
+        "decode_nodes": ["npu09", "npu10", "npu11", "npu12"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "decode_graph_max_bs": 64, "decode_max_total_tokens": 262144,
+        "enable_eplb": 0, "prefill_enable_hicache": 1,
+        "hicache_write_policy": "write_through", "hicache_ratio": 4.0
+      },
+      "agentx_replay": {
+        "total_requests": 170, "success_count": 164, "error_count": 6,
+        "wall_seconds": 1620.04, "output_tok_per_s": 55.80, "req_per_s": 0.1012,
+        "ttft_p50_s": 22.17, "ttft_p95_s": 298.06, "ttft_p99_s": 389.81,
+        "tpot_p50_ms": 46.69, "tpot_p95_ms": 47.26, "tpot_p99_ms": 48.16,
+        "e2e_p50_s": 44.84, "e2e_p95_s": 315.20
+      }
+    },
+    "14383": {
+      "run_dir": "runs/20261223T1354_L4_4p4d_ep64_eplb64_chunk1_job14383",
+      "group": "L4_4p4d_ep64_eplb64_chunk1",
+      "notes": "First end-to-end 64-Die 75-layer online dynamic EPLB-64 pass (7 rebalances, 0 deadlocks; balancedness 0.208 -> 0.559, 2.69x). Carries debug tax: balancedness=both (+4.1~8.5%) and iters=600 (3 STWs = 9.34s in c=256).",
+      "config": {
+        "prefill_nodes": ["npu03", "npu04", "npu05", "npu06"],
+        "decode_nodes": ["npu07", "npu08", "npu09", "npu10"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "decode_graph_max_bs": 64, "decode_max_total_tokens": 229376,
+        "enable_eplb": 1, "ep_num_redundant_experts": 64, "eplb_rebalance_iters": 600,
+        "expert_balancedness_report_mode": "both"
+      },
+      "rebalances": {"count": 7, "cold_s": 6.597, "steady_s_range": [3.037, 3.458], "prewarm_s": 24.28},
+      "anchors": [
+        {"name": "A3_2k1k", "c": 64, "ok": "64/64", "wall_s": 82.75, "out_tps": 792.00, "ttft_p50_s": 13.51, "tpot_p50_ms": 58.65, "tpot_p99_ms": 59.99},
+        {"name": "A3_2k1k", "c": 128, "ok": "128/128", "wall_s": 89.41, "out_tps": 1466.00, "ttft_p50_s": 17.27, "tpot_p50_ms": 63.01, "tpot_p99_ms": 64.51},
+        {"name": "A3_2k1k", "c": 256, "ok": "256/256", "wall_s": 128.75, "out_tps": 2036.05, "ttft_p50_s": 30.23, "tpot_p50_ms": 75.20, "tpot_p99_ms": 79.84}
+      ]
+    },
+    "14387": {
+      "run_dir": "runs/20261223T1415_M2_4p4d_ep64_hicache_selective_job14387",
+      "group": "M2_4p4d_ep64_hicache_selective",
+      "notes": "L1 Radix + L2 HiCache (write_through_selective, ratio=8.0, kernel_ascend), cache_aware bounded overflow (abs=2, rel=1.5), AgentX 32K 25-min window; hit rate 76.9% (peak 99.61%), dropped_tokens=0, backup latency 1.77s (-62% vs 14353), still bottlenecked by 16x MLA KV PCIe readback wall (46.6 GB/req -> 34-43s vs 16.39s recompute).",
+      "config": {
+        "prefill_nodes": ["npu11", "npu12", "npu13", "npu14"],
+        "decode_nodes": ["npu15", "npu16", "npu17", "npu18"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "decode_graph_max_bs": 64, "decode_max_total_tokens": 262144,
+        "enable_eplb": 0, "prefill_enable_hicache": 1,
+        "hicache_write_policy": "write_through_selective", "hicache_ratio": 8.0
+      },
+      "agentx_replay": {
+        "total_requests": 182, "success_count": 180, "error_count": 2,
+        "wall_seconds": 1620.04, "output_tok_per_s": 60.63, "req_per_s": 0.1111,
+        "ttft_p50_s": 25.63, "ttft_p95_s": 249.51, "ttft_p99_s": 276.24,
+        "tpot_p50_ms": 46.20, "tpot_p95_ms": 47.14, "tpot_p99_ms": 49.48,
+        "e2e_p50_s": 43.91, "e2e_p95_s": 284.40
+      }
+    },
+    "14405": {
+      "run_dir": "runs/20261223T1508_L5_4p4d_ep64_eplb64_tuned_job14405",
+      "group": "L5_4p4d_ep64_eplb64_tuned",
+      "notes": "Tuned production online dynamic EPLB-64: balancedness=off, iters=2500, buffer=800, W_warmup aligns cold rebalance before core anchors, ACLGraph extended to bs=96 (7.02 GB avail_mem). Beats 14292 no-EPLB baseline at c=128 (+3.4%) & c=256 (+4.7%, TTFT -8.4%), and hits 8-node record 2,357.6 tok/s at c=384 (47 router CB 503s with CB enabled).",
+      "config": {
+        "prefill_nodes": ["npu08", "npu09", "npu10", "npu11"],
+        "decode_nodes": ["npu12", "npu13", "npu14", "npu15"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "decode_graph_max_bs": 96, "decode_graph_bs_list": "16,32,64,96",
+        "decode_max_total_tokens": 245760, "decode_max_running_requests": 384,
+        "enable_eplb": 1, "ep_num_redundant_experts": 64, "eplb_rebalance_iters": 2500,
+        "expert_distribution_recorder_mode": "stat", "expert_distribution_recorder_buffer_size": 800,
+        "expert_balancedness_report_mode": "off"
+      },
+      "rebalances": {"count": 3, "cold_s": 7.461, "steady_s": [3.142, 3.180], "prewarm_s": 25.37},
+      "anchors": [
+        {"name": "W_warmup", "in_tok": 2048, "out_tok": 1280, "c": 128, "n": 256, "ok": "256/256", "wall_s": 193.44, "out_tps": 1693.97, "ttft_p50_s": 5.50, "tpot_p50_ms": 62.60},
+        {"name": "A3_2k1k", "c": 128, "ok": "128/128", "wall_s": 85.31, "out_tps": 1536.39, "ttft_p50_s": 17.22, "tpot_p50_ms": 57.04, "tpot_p99_ms": 58.19},
+        {"name": "A3_2k1k", "c": 256, "ok": "256/256", "wall_s": 122.89, "out_tps": 2133.09, "ttft_p50_s": 30.15, "tpot_p50_ms": 72.08, "tpot_p99_ms": 76.11},
+        {"name": "A3_2k1k", "c": 384, "ok": "337/384", "wall_s": 146.37, "out_tps": 2357.63, "ttft_p50_s": 38.29, "tpot_p50_ms": 79.52, "tpot_p99_ms": 81.72, "error_type": "HTTP 503 (router CB)"}
+      ]
+    }
+  }
+}

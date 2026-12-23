@@ -1,0 +1,55 @@
+--- patches/sglang/eplb_manager.py.orig	2026-12-23 11:53:00.506379999 +0800
++++ patches/sglang/eplb_manager.py	2026-12-23 12:42:45.646547291 +0800
+@@ -65,12 +65,52 @@
+         if not get_global_expert_distribution_recorder().recording:
+             get_global_expert_distribution_recorder().start_record()
+ 
++        from sglang.srt.utils.common import is_npu
++
++        if is_npu() and torch.distributed.is_initialized():
++            self._prewarm_npu_eplb_p2p()
++
+         logger.info(
+             f"[EPLBManager] system started, will rebalance per {self._rebalance_num_iterations} iterations."
+         )
+ 
+         self._main_generator = self._entrypoint()
+ 
++    def _prewarm_npu_eplb_p2p(self):
++        import time as _time
++        import torch.distributed as _dist
++        from sglang.srt.distributed.parallel_state import get_tp_group
++
++        tp = get_tp_group()
++        group = tp.device_group
++        if tp.world_size <= 1:
++            return
++        t0 = _time.monotonic()
++        # Backport of upstream hardware_backend/npu/eplb.py prewarm_eplb_communication():
++        # Warm all TP P2P transports in one batch on tp.device_group before KV sizing.
++        send = torch.empty(4 << 20, dtype=torch.uint8, device="npu")
++        recv = torch.empty(
++            (tp.world_size - 1, send.numel()), dtype=send.dtype, device=send.device
++        )
++        ops = []
++        for slot, peer in enumerate(p for p in tp.ranks if p != tp.rank):
++            ops.extend(
++                [
++                    _dist.P2POp(_dist.isend, send, peer, group=group),
++                    _dist.P2POp(_dist.irecv, recv[slot], peer, group=group),
++                ]
++            )
++        for work in _dist.batch_isend_irecv(ops):
++            work.wait()
++        _dist.all_reduce(send.view(torch.int32), group=group)
++        torch.npu.synchronize()
++        del ops, send, recv
++        torch.npu.empty_cache()
++        if tp.rank == tp.ranks[0]:
++            logger.info(
++                f"[EPLBManager] NPU TP-group HCCL P2P prewarm completed for world_size={tp.world_size} in {_time.monotonic() - t0:.2f}s"
++            )
++
+     def on_forward_pass_end(self):
+         next(self._main_generator)
+ 
