@@ -114,6 +114,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "SPEC_EAGLE_TOPK": env.get("SPEC_EAGLE_TOPK", ""),
         "SPEC_NUM_DRAFT_TOKENS": env.get("SPEC_NUM_DRAFT_TOKENS", ""),
         "SGLANG_TORCH_PROFILER_DIR": f"/tmp/pd-study/{os.path.relpath(job_dir, env['WORK'])}/profiler",
+        "SGLANG_EXPERT_DISTRIBUTION_RECORDER_DIR": f"/tmp/pd-study/{os.path.relpath(job_dir, env['WORK'])}/ep_records",
         "SERVICE_PORT": env["SERVICE_PORT"], "BOOT_PORT": env.get("BOOT_PORT", "28964"),
         "ROUTER_PORT": env.get("ROUTER_PORT", "31966"), "RUN_BASENAME": os.path.relpath(job_dir, env["WORK"]),
     }

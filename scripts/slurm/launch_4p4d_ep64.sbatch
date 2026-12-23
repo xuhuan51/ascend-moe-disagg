@@ -251,7 +251,16 @@ fi
 if [[ -n "${SUITE_EXTRA_ARGS:-}" ]]; then
     SUITE_ARGS+=(${SUITE_EXTRA_ARGS})
 fi
+if [[ "${RECORD_EP_HOTSPOT:-0}" == "1" ]]; then
+    echo "[$(date '+%F %T')] Starting L3 EP expert distribution recorder on Decode master..."
+    curl -sS -X POST "http://${D0_IP}:${SERVICE_PORT}/start_expert_distribution_record" -H "Content-Type: application/json" -d '{}' > "$RUN/bench/ep_record_start.json" 2>&1 || true
+fi
 /usr/bin/python3 "$ROOT/scripts/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
 RC=$?
+if [[ "${RECORD_EP_HOTSPOT:-0}" == "1" ]]; then
+    echo "[$(date '+%F %T')] Dumping and stopping L3 EP expert distribution recorder..."
+    curl -sS -X POST "http://${D0_IP}:${SERVICE_PORT}/dump_expert_distribution_record" -H "Content-Type: application/json" -d '{}' > "$RUN/bench/ep_record_dump.json" 2>&1 || true
+    curl -sS -X POST "http://${D0_IP}:${SERVICE_PORT}/stop_expert_distribution_record" -H "Content-Type: application/json" -d '{}' > "$RUN/bench/ep_record_stop.json" 2>&1 || true
+fi
 echo "[$(date '+%F %T')] Benchmark suite finished with exit code $RC"
 exit $RC
