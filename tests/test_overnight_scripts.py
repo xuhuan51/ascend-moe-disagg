@@ -799,6 +799,84 @@ class TestSummarizeRuns(unittest.TestCase):
             t8 = summ.load_topology(rd_8p8d)
             self.assertEqual((t8["topo"], t8["p_nodes"], t8["d_nodes"], t8["total_dies"], t8["decode_dies"]), ("8P8D", 8, 8, 256, 128))
 
+    def test_16k1k_4k4k_agentx_mtp_and_error_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rd = tmp_path / "run_16n_fullstack"
+            (rd / "meta").mkdir(parents=True)
+            (rd / "bench" / "engine_metrics").mkdir(parents=True)
+            (rd / "decode0" / "logs").mkdir(parents=True)
+
+            (rd / "meta" / "config.json").write_text(json.dumps({
+                "job_id": "14670",
+                "group": "H6_16n_fullstack_mtp3",
+                "topology": "8P + 2xEP64",
+                "prefill_nodes": [f"npu{i:02d}" for i in range(7, 15)],
+                "decode_nodes": [f"npu{i:02d}" for i in range(15, 23)],
+                "decode_ep": 64,
+                "decode_dp": 4,
+                "dpa": 1,
+            }), encoding="utf-8")
+
+            (rd / "decode0" / "logs" / "decode-node0.log").write_text(
+                "Decode batch, #running-req: 24, #token: 8192, #retracted-req: 0, npu graph: True, gen throughput (token/s): 950.0, accept len: 3.90, accept rate: 0.967\n"
+                "Decode batch, #running-req: 32, #token: 12288, #retracted-req: 3, npu graph: True, gen throughput (token/s): 993.1, accept len: 3.94, accept rate: 0.975\n"
+                "ERROR KVTransferError: transient peer timeout 1\n"
+                "ERROR KVTransferError: transient peer timeout 2\n",
+                encoding="utf-8",
+            )
+
+            self._write_stage(rd / "bench", "anchor_L1_16k1k_c64", "anchor_L1_16k1k", 64, 16384, 1024, 100.0, [
+                {"request_id": "l1-0", "ok": True, "output_tokens_actual": 1024, "output_tokens_expected": 1024, "ttft_s": 7.0, "tpot_s": 0.048},
+                {"request_id": "l1-1", "ok": True, "output_tokens_actual": 1024, "output_tokens_expected": 1024, "ttft_s": 39.0, "tpot_s": 0.050},
+            ])
+            self._write_stage(rd / "bench", "anchor_A5_4k4k_c48", "anchor_A5_4k4k", 48, 4096, 4096, 100.0, [
+                {"request_id": "a5-0", "ok": True, "output_tokens_actual": 4096, "output_tokens_expected": 4096, "ttft_s": 6.0, "tpot_s": 0.025, "spec_accept_length": 3.90, "spec_accept_rate": 0.970},
+                {"request_id": "a5-1", "ok": True, "output_tokens_actual": 4096, "output_tokens_expected": 4096, "ttft_s": 11.0, "tpot_s": 0.026, "meta_info": {"spec_accept_length": 3.94, "spec_accept_rate": 0.980}},
+            ])
+
+            agx_dir = rd / "bench" / "agentx_replay"
+            agx_dir.mkdir(parents=True, exist_ok=True)
+            agx_rows = [
+                {"request_id": "ax-0", "ok": True, "output_tokens_actual": 512, "ttft_s": 1.2, "tpot_s": 0.034, "spec_accept_length": 3.10, "spec_accept_rate": 0.70},
+                {"request_id": "ax-1", "ok": True, "output_tokens_actual": 488, "ttft_s": 9.5, "tpot_s": 0.036, "spec_accept_length": 3.14, "spec_accept_rate": 0.72},
+                {"request_id": "ax-2", "ok": False, "output_tokens_actual": 0, "error": "timeout"},
+            ]
+            (agx_dir / "responses.jsonl").write_text("\n".join(json.dumps(r) for r in agx_rows) + "\n", encoding="utf-8")
+            (agx_dir / "summary.json").write_text(json.dumps({
+                "stage": "agentx_replay",
+                "concurrency": None,
+                "input_tokens": None,
+                "output_tokens": None,
+                "stats": {"total_requests": 3, "success_count": 2, "wall_seconds": 10.0, "output_tok_per_s": 100.0},
+            }, indent=2), encoding="utf-8")
+
+            bundle, _, _ = self._run_summarize([rd], tmp_path)
+            h = bundle["health"][0]
+            self.assertEqual(h["topo"], "8P8D")
+            self.assertEqual(h["max_retracted_reqs"], 3)
+            self.assertEqual(h["kv_transfer_errors"], 2)
+            self.assertAlmostEqual(h["decode_log_avg_accept_length"], 3.92, places=2)
+            self.assertAlmostEqual(h["decode_log_avg_accept_rate"], 0.971, places=3)
+
+            by_stage = {s["stage"]: s for s in bundle["stages"]}
+            s16k = by_stage["anchor_L1_16k1k_c64"]
+            s4k4k = by_stage["anchor_A5_4k4k_c48"]
+            sagx = by_stage["agentx_replay"]
+
+            self.assertEqual((s16k["input_tokens"], s16k["output_tokens"], s16k["sla_rule"]), (16384, 1024, "8s/50ms"))
+            self.assertAlmostEqual(s16k["sla_goodput_primary"], 0.01, places=3)
+
+            self.assertEqual((s4k4k["input_tokens"], s4k4k["output_tokens"], s4k4k["sla_rule"]), (4096, 4096, "8s/50ms"))
+            self.assertAlmostEqual(s4k4k["avg_accept_length"], 3.92, places=2)
+            self.assertAlmostEqual(s4k4k["avg_accept_rate"], 0.975, places=3)
+            self.assertEqual(s4k4k["strict_ok"], 2)
+
+            self.assertEqual((sagx["strict_ok"], sagx["total_requests"], sagx["sla_rule"]), (2, 3, "8s/50ms"))
+            self.assertAlmostEqual(sagx["out_tps"], 100.0, places=2)
+            self.assertAlmostEqual(sagx["sla_goodput_primary"], 0.1, places=3)
+            self.assertAlmostEqual(sagx["avg_accept_length"], 3.12, places=2)
+
 
 class TestSbatchAndGatePortInvariants(unittest.TestCase):
     def _eval_hccl_expr(self, source_path: Path, env_vars: dict) -> int:
@@ -920,6 +998,72 @@ class TestSbatchAndGatePortInvariants(unittest.TestCase):
                     self.assertLessEqual(p, 65534)
                     all_ports.append(p)
         self.assertEqual(len(all_ports), len(set(all_ports)), "Port overlap detected across jobs 14300..14319")
+
+    def test_launch_16n_pd_ulimit_nofile(self):
+        sbatch_path = REPO_ROOT / "scripts" / "slurm" / "launch_16n_pd.sbatch"
+        txt = sbatch_path.read_text(encoding="utf-8")
+        self.assertIsNotNone(
+            re.search(r"(?m)^\s*ulimit\s+-n\s+65536\b", txt),
+            "launch_16n_pd.sbatch must set ulimit -n 65536",
+        )
+
+    def test_bench_prefill_dp2_vs_tp16_1n_invariants(self):
+        sbatch_path = REPO_ROOT / "scripts" / "slurm" / "bench_prefill_dp2_vs_tp16_1n.sbatch"
+        self.assertTrue(sbatch_path.exists(), f"Missing {sbatch_path}")
+        txt = sbatch_path.read_text(encoding="utf-8")
+        self.assertIsNotNone(
+            re.search(r"(?m)^#SBATCH\s+--exclude=.*npu02", txt),
+            "bench_prefill_dp2_vs_tp16_1n.sbatch must declare #SBATCH --exclude=npu02",
+        )
+        self.assertIsNotNone(
+            re.search(r"(?m)^\s*ulimit\s+-n\s+65536\b", txt),
+            "bench_prefill_dp2_vs_tp16_1n.sbatch must set ulimit -n 65536",
+        )
+        self.assertIn(
+            "ENROOT_DATA_PATH=/nfs2/ustc/q397-mindstudio/enroot/data",
+            txt,
+            "bench_prefill_dp2_vs_tp16_1n.sbatch must set ENROOT_DATA_PATH=/nfs2/ustc/q397-mindstudio/enroot/data",
+        )
+        self.assertIsNotNone(
+            re.search(r"(?m)^\s*PORT=\$\(\(25000\s*\+\s*SLURM_JOB_ID\s*%\s*1000\)\)", txt),
+            "bench_prefill_dp2_vs_tp16_1n.sbatch must set dynamic PORT=$((25000 + SLURM_JOB_ID % 1000))",
+        )
+
+
+class TestFullstackCharts(unittest.TestCase):
+    def test_plot_16n_fullstack_charts_generates_fig7_to_fig10_and_copies_docs(self):
+        script_path = REPO_ROOT / "scripts" / "analysis" / "plot_16n_fullstack_charts.py"
+        self.assertTrue(script_path.exists(), f"Missing {script_path}")
+        expected_files = [
+            "fig7_16n_peak_and_pd_ratio.png",
+            "fig8_prefill_dp2_vs_tp16_1n.png",
+            "fig9_16n_agentx_progression_and_mtp3.png",
+            "fig10_daytime_eplb_hicache_ablation.png",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            out_dir = tmp_path / "out_figs"
+            docs_dir = tmp_path / "docs_figs"
+            obs_dir = tmp_path / "obs_figs"
+            cmd = [
+                sys.executable,
+                str(script_path),
+                "--fullstack-json", str(REPO_ROOT / "results" / "16n_fullstack_20261224.json"),
+                "--overnight-json", str(REPO_ROOT / "results" / "overnight_summary_20261223.json"),
+                "--daytime-json", str(REPO_ROOT / "results" / "daytime_eplb_hicache_20261223.json"),
+                "--prefill-ab-json", str(REPO_ROOT / "results" / "prefill_dp2_ab_14620.json"),
+                "--out-dir", str(out_dir),
+                "--docs-dir", str(docs_dir),
+                "--obsidian-dir", str(obs_dir),
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"plot_16n_fullstack_charts.py failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+            self.assertEqual(res.stderr.strip(), "", f"Unexpected matplotlib/stderr warnings: {res.stderr}")
+            for fname in expected_files:
+                for d in (out_dir, docs_dir, obs_dir):
+                    fp = d / fname
+                    self.assertTrue(fp.exists(), f"Missing generated chart: {fp}")
+                    self.assertGreater(fp.stat().st_size, 10000, f"Chart file suspiciously small: {fp}")
 
 
 if __name__ == "__main__":

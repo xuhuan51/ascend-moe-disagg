@@ -48,18 +48,36 @@ def get_series(stages: list[dict], job_id: str, prefix: str) -> list[dict]:
     return sorted(rows, key=lambda r: r["concurrency"])
 
 
-def save_both(fig: plt.Figure, name: str, out_dir: Path, obsidian_dir: Path | None) -> None:
+def save_both(
+    fig: plt.Figure,
+    name: str,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     p1 = out_dir / name
     fig.savefig(p1, dpi=220, bbox_inches="tight", pad_inches=0.18)
     if obsidian_dir is not None:
         obsidian_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(p1, obsidian_dir / f"20261223_{name}")
+        obs_dst = obsidian_dir / f"20261223_{name}"
+        if obs_dst.resolve() != p1.resolve():
+            shutil.copy2(p1, obs_dst)
+    if docs_dir is not None:
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        docs_dst = docs_dir / name
+        if docs_dst.resolve() != p1.resolve():
+            shutil.copy2(p1, docs_dst)
     plt.close(fig)
     print(f"Saved: {p1}")
 
 
-def plot_fig1_scaling_pareto(data: dict, out_dir: Path, obsidian_dir: Path | None) -> None:
+def plot_fig1_scaling_pareto(
+    data: dict,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     stages = data["stages"]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 6.0))
     fig.suptitle(
@@ -173,10 +191,15 @@ def plot_fig1_scaling_pareto(data: dict, out_dir: Path, obsidian_dir: Path | Non
     ax2.set_ylim(600, 3720)
 
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    save_both(fig, "fig1_scaling_pareto.png", out_dir, obsidian_dir)
+    save_both(fig, "fig1_scaling_pareto.png", out_dir, obsidian_dir, docs_dir)
 
 
-def plot_fig2_8n_arch(data: dict, out_dir: Path, obsidian_dir: Path | None) -> None:
+def plot_fig2_8n_arch(
+    data: dict,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     st = index_stages(data)
     hl = index_health(data)
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.4))
@@ -260,10 +283,15 @@ def plot_fig2_8n_arch(data: dict, out_dir: Path, obsidian_dir: Path | None) -> N
     ax3_r.legend(loc="upper left", fontsize=8.5)
 
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    save_both(fig, "fig2_8n_arch_comparison.png", out_dir, obsidian_dir)
+    save_both(fig, "fig2_8n_arch_comparison.png", out_dir, obsidian_dir, docs_dir)
 
 
-def plot_fig3_mtp_boundary(data: dict, out_dir: Path, obsidian_dir: Path | None) -> None:
+def plot_fig3_mtp_boundary(
+    data: dict,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     st = index_stages(data)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.8))
     fig.suptitle(
@@ -352,10 +380,15 @@ def plot_fig3_mtp_boundary(data: dict, out_dir: Path, obsidian_dir: Path | None)
     ax2.set_ylim(10, 168)
 
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    save_both(fig, "fig3_mtp_boundary.png", out_dir, obsidian_dir)
+    save_both(fig, "fig3_mtp_boundary.png", out_dir, obsidian_dir, docs_dir)
 
 
-def plot_fig4_agentx_radix_and_nonpd(data: dict, out_dir: Path, obsidian_dir: Path | None) -> None:
+def plot_fig4_agentx_radix_and_nonpd(
+    data: dict,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     st = index_stages(data)
     hl = index_health(data)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.8))
@@ -437,10 +470,15 @@ def plot_fig4_agentx_radix_and_nonpd(data: dict, out_dir: Path, obsidian_dir: Pa
     ax2.legend(h_l + h_r, l_l + l_r, loc="upper center", fontsize=8.0)
 
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    save_both(fig, "fig4_agentx_radix_and_nonpd.png", out_dir, obsidian_dir)
+    save_both(fig, "fig4_agentx_radix_and_nonpd.png", out_dir, obsidian_dir, docs_dir)
 
 
-def plot_fig5_l4_hardware(data: dict, out_dir: Path, obsidian_dir: Path | None) -> None:
+def plot_fig5_l4_hardware(
+    data: dict,
+    out_dir: Path,
+    obsidian_dir: Path | None,
+    docs_dir: Path | None = None,
+) -> None:
     hl = index_health(data)
     order = [
         ("14281", "2P2D EP32\n(#14281)"),
@@ -487,7 +525,7 @@ def plot_fig5_l4_hardware(data: dict, out_dir: Path, obsidian_dir: Path | None) 
     ax.legend(loc="upper right", ncol=4, fontsize=9)
 
     fig.tight_layout()
-    save_both(fig, "fig5_l4_hardware_profile.png", out_dir, obsidian_dir)
+    save_both(fig, "fig5_l4_hardware_profile.png", out_dir, obsidian_dir, docs_dir)
 
 
 def emit_full_markdown_table(data: dict, out_path: Path) -> None:
@@ -525,6 +563,7 @@ def main() -> None:
     parser.add_argument("--json", default="results/overnight_summary_20261223.json")
     parser.add_argument("--out-dir", default="results/figures")
     parser.add_argument("--obsidian-dir", default="")
+    parser.add_argument("--docs-dir", default="")
     parser.add_argument("--emit-table", default="")
     args = parser.parse_args()
 
@@ -532,12 +571,13 @@ def main() -> None:
     data = json.loads(Path(args.json).read_text(encoding="utf-8"))
     out_dir = Path(args.out_dir)
     obs_dir = Path(args.obsidian_dir) if args.obsidian_dir else None
+    docs_dir = Path(args.docs_dir) if args.docs_dir else None
 
-    plot_fig1_scaling_pareto(data, out_dir, obs_dir)
-    plot_fig2_8n_arch(data, out_dir, obs_dir)
-    plot_fig3_mtp_boundary(data, out_dir, obs_dir)
-    plot_fig4_agentx_radix_and_nonpd(data, out_dir, obs_dir)
-    plot_fig5_l4_hardware(data, out_dir, obs_dir)
+    plot_fig1_scaling_pareto(data, out_dir, obs_dir, docs_dir)
+    plot_fig2_8n_arch(data, out_dir, obs_dir, docs_dir)
+    plot_fig3_mtp_boundary(data, out_dir, obs_dir, docs_dir)
+    plot_fig4_agentx_radix_and_nonpd(data, out_dir, obs_dir, docs_dir)
+    plot_fig5_l4_hardware(data, out_dir, obs_dir, docs_dir)
     if args.emit_table:
         emit_full_markdown_table(data, Path(args.emit_table))
 

@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "GLOO_SOCKET_IFNAME": iface, "HCCL_SOCKET_IFNAME": iface, "HCCL_IF_IP": ip, "SGLANG_HOST_IP": ip,
         "HCCL_BUFFSIZE": "1536",
         "DEEPEP_HCCL_BUFFSIZE": "1024", "HCCL_OP_EXPANSION_MODE": "AIV",
-        "HCCL_IF_BASE_PORT": str(10000 + (int(job) % 12) * 1000 + prefill_rank * 50),
+        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + prefill_rank * 50),
         "HCCL_CONNECT_TIMEOUT": "180", "HCCL_EXEC_TIMEOUT": "180",
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",

@@ -89,7 +89,7 @@
     "14387": {
       "run_dir": "runs/20261223T1415_M2_4p4d_ep64_hicache_selective_job14387",
       "group": "M2_4p4d_ep64_hicache_selective",
-      "notes": "L1 Radix + L2 HiCache (write_through_selective, ratio=8.0, kernel_ascend), cache_aware bounded overflow (abs=2, rel=1.5), AgentX 32K 25-min window; hit rate 76.9% (peak 99.61%), dropped_tokens=0, backup latency 1.77s (-62% vs 14353), still bottlenecked by 16x MLA KV PCIe readback wall (46.6 GB/req -> 34-43s vs 16.39s recompute).",
+      "notes": "L1 Radix + L2 HiCache (write_through_selective, ratio=8.0, kernel_ascend), cache_aware bounded overflow (abs=2, rel=1.5), AgentX 32K 25-min window; 4P final cached_tokens/prompt_tokens = 83.2% (4,343,808 / 5,220,659; peak 99.61%), dropped_tokens=0, backup latency 1.77s (-62% vs 14353), still bottlenecked by 16x MLA KV PCIe readback wall (46.6 GB/req -> 34-43s vs 16.39s recompute).",
       "config": {
         "prefill_nodes": ["npu11", "npu12", "npu13", "npu14"],
         "decode_nodes": ["npu15", "npu16", "npu17", "npu18"],
@@ -103,7 +103,8 @@
         "wall_seconds": 1620.04, "output_tok_per_s": 60.63, "req_per_s": 0.1111,
         "ttft_p50_s": 25.63, "ttft_p95_s": 249.51, "ttft_p99_s": 276.24,
         "tpot_p50_ms": 46.20, "tpot_p95_ms": 47.14, "tpot_p99_ms": 49.48,
-        "e2e_p50_s": 43.91, "e2e_p95_s": 284.40
+        "e2e_p50_s": 43.91, "e2e_p95_s": 284.40,
+        "cache_hit_rate_4p": 0.832
       }
     },
     "14405": {

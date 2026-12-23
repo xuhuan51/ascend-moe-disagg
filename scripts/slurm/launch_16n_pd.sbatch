@@ -12,6 +12,7 @@
 #SBATCH --output=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/runs/launch_driver/bench-%j.log
 
 set -uo pipefail
+ulimit -n 65536 2>/dev/null || true
 
 GROUP_NAME="${GROUP_NAME:-H1_16n_rr}"
 P_COUNT="${P_COUNT:-8}"

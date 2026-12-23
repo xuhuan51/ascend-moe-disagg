@@ -1,0 +1,152 @@
+{
+  "job_id": "14620",
+  "node": "npu23",
+  "date": "2026-12-24",
+  "arms": {
+    "A_TP16_EP16": {
+      "status": "PASS",
+      "config": {
+        "tp_size": 16,
+        "ep_size": 16,
+        "dp_size": 1,
+        "enable_dp_attention": false
+      },
+      "hbm": {
+        "weight_mem_usage_gb": 47.97,
+        "post_weight_avail_mem_gb_range": [
+          12.78,
+          13.1
+        ],
+        "kv_cache_tokens": 40960,
+        "kv_cache_gb": 4.2
+      },
+      "results": [
+        {
+          "case": "2k_c16",
+          "in_len": 2048,
+          "c": 16,
+          "n": 32,
+          "ok": 32,
+          "wall_s": 27.90202713618055,
+          "in_tok_per_s": 2348.7899169526463,
+          "ttft_p50_s": 12.739913646131754,
+          "ttft_p95_s": 14.369558236096054,
+          "errors": []
+        },
+        {
+          "case": "8k_c1",
+          "in_len": 8192,
+          "c": 1,
+          "n": 4,
+          "ok": 4,
+          "wall_s": 17.190692971926183,
+          "in_tok_per_s": 1906.1477075713494,
+          "ttft_p50_s": 3.8613876402378082,
+          "ttft_p95_s": 5.681915828958154,
+          "errors": []
+        },
+        {
+          "case": "8k_c4",
+          "in_len": 8192,
+          "c": 4,
+          "n": 12,
+          "ok": 12,
+          "wall_s": 41.04834937211126,
+          "in_tok_per_s": 2394.834420961855,
+          "ttft_p50_s": 13.538954000920057,
+          "ttft_p95_s": 15.223784343805164,
+          "errors": []
+        },
+        {
+          "case": "8k_c8",
+          "in_len": 8192,
+          "c": 8,
+          "n": 16,
+          "ok": 16,
+          "wall_s": 54.294586210977286,
+          "in_tok_per_s": 2414.0896753625107,
+          "ttft_p50_s": 26.909346730913967,
+          "ttft_p95_s": 28.598489214200526,
+          "errors": []
+        },
+        {
+          "case": "8k_c16",
+          "in_len": 8192,
+          "c": 16,
+          "n": 32,
+          "ok": 32,
+          "wall_s": 108.78481825906783,
+          "in_tok_per_s": 2409.7480162692536,
+          "ttft_p50_s": 54.153967062942684,
+          "ttft_p95_s": 54.22288494929671,
+          "errors": []
+        },
+        {
+          "case": "16k_c1",
+          "in_len": 16384,
+          "c": 1,
+          "n": 4,
+          "ok": 4,
+          "wall_s": 29.15776923391968,
+          "in_tok_per_s": 2247.6342231202298,
+          "ttft_p50_s": 7.286935959942639,
+          "ttft_p95_s": 7.2948102918453515,
+          "errors": []
+        },
+        {
+          "case": "16k_c4",
+          "in_len": 16384,
+          "c": 4,
+          "n": 8,
+          "ok": 8,
+          "wall_s": 55.356824088376015,
+          "in_tok_per_s": 2367.7658926159907,
+          "ttft_p50_s": 27.429605429060757,
+          "ttft_p95_s": 29.13841672288254,
+          "errors": []
+        },
+        {
+          "case": "16k_c8",
+          "in_len": 16384,
+          "c": 8,
+          "n": 16,
+          "ok": 16,
+          "wall_s": 110.41042311117053,
+          "in_tok_per_s": 2374.2685936096022,
+          "ttft_p50_s": 54.956854654010385,
+          "ttft_p95_s": 56.61794442497194,
+          "errors": []
+        }
+      ]
+    },
+    "B_DP2_TP8_EP16": {
+      "status": "FAIL_STARTUP_HBM_DEEPEP_OOM",
+      "config": {
+        "tp_size": 16,
+        "ep_size": 16,
+        "dp_size": 2,
+        "enable_dp_attention": true,
+        "attn_tp_size": 8
+      },
+      "hbm": {
+        "weight_mem_usage_gb": 49.12,
+        "post_weight_avail_mem_gb_range": [
+          11.63,
+          11.94
+        ],
+        "kv_cache_tokens": 40960,
+        "kv_cache_gb": 4.2,
+        "available_gpu_mem_after_kv_gb": 7.42
+      },
+      "failure": {
+        "phase": "/health check / DeepEP intranode_dispatch warmup",
+        "operator": "aclnnNotifyDispatch",
+        "hccl_func": "HcclAllocComResourceByTiling",
+        "requested_bytes": 2148532224,
+        "error_code": "Memory_Allocation_Failure(EL0004)",
+        "runtime_result": 207001
+      }
+    }
+  },
+  "decision": "Retain TP16 + EP16 on Prefill nodes; do not enable DP2 + attn_TP8 + EP16."
+}

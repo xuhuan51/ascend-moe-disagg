@@ -33,9 +33,10 @@ def setup_style() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--json", required=True, help="Extracted EP hotspot summary JSON")
+    parser.add_argument("--json", default="results/ep_hotspot_14310.json", help="Extracted EP hotspot summary JSON")
     parser.add_argument("--out", default="results/figures/fig6_ep_hotspot.png")
     parser.add_argument("--obsidian-out", default="")
+    parser.add_argument("--docs-out", default="")
     args = parser.parse_args()
 
     setup_style()
@@ -135,14 +136,20 @@ def main() -> None:
     ax3.set_ylim(0, max(float(layer_expert_skew.max()) * 1.15, 4.0))
     ax3.legend(loc="upper right", fontsize=8.3)
 
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.subplots_adjust(left=0.045, right=0.98, top=0.88, bottom=0.10, wspace=0.25)
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_p, dpi=220, bbox_inches="tight", pad_inches=0.18)
     if args.obsidian_out:
         obs_p = Path(args.obsidian_out)
         obs_p.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(out_p, obs_p)
+        if obs_p.resolve() != out_p.resolve():
+            shutil.copy2(out_p, obs_p)
+    if args.docs_out:
+        docs_p = Path(args.docs_out)
+        docs_p.parent.mkdir(parents=True, exist_ok=True)
+        if docs_p.resolve() != out_p.resolve():
+            shutil.copy2(out_p, docs_p)
     plt.close(fig)
     print(f"Saved EP hotspot chart: {out_p}")
 
