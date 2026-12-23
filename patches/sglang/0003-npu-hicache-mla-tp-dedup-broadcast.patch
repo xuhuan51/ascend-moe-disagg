@@ -1,5 +1,5 @@
 --- patches/sglang/mla.py.orig	2026-12-23 16:01:08.273791313 +0800
-+++ patches/sglang/mla.py	2026-12-23 17:11:28.184355372 +0800
++++ patches/sglang/mla.py	2026-12-23 18:13:35.644415496 +0800
 @@ -1,6 +1,7 @@
  from __future__ import annotations
  
@@ -27,7 +27,16 @@
          super().__init__(
              device_pool,
              host_to_device_ratio,
-@@ -114,6 +127,177 @@
+@@ -104,7 +117,7 @@
+             dtype=torch.uint64,
+             device=self.device_pool.device,
+         )
+-        if self.mtp_draft_device_pools:
++        if self.mtp_draft_device_pools and self.layout != "page_first_kv_split":
+             device_pools = (self.device_pool, *self.mtp_draft_device_pools)
+             self.packed_device_data_ptrs = torch.cat(
+                 [pool.data_ptrs for pool in device_pools]
+@@ -114,6 +127,184 @@
              ]
          self._init_write_back_staging_buffers()
  
@@ -102,6 +111,10 @@
 +        device_pool: MLATokenToKVPool,
 +        host_indices: torch.Tensor,
 +        device_indices: torch.Tensor,
++        *,
++        host_k=None,
++        host_v=None,
++        host_idx=None,
 +    ) -> None:
 +        n_tok = len(device_indices)
 +        if n_tok == 0:
@@ -126,15 +139,18 @@
 +
 +        # Step 1: Only attn_tp rank 0 pulls KV from pinned Host RAM via PCIe on h2d_stream
 +        if self._mla_tp_rank == 0:
++            hk = self.k_buffer if host_k is None else host_k
++            hv = self.v_buffer if host_v is None else host_v
++            hi = self.index_k_buffer if host_idx is None else host_idx
 +            transfer_kv_dim_exchange(
 +                device_indices=device_indices,
 +                host_indices=host_indices,
 +                device_k=dev_k,
-+                host_k=self.k_buffer,
++                host_k=hk,
 +                device_v=dev_v,
-+                host_v=self.v_buffer,
++                host_v=hv,
 +                device_index_k=dev_idx,
-+                host_index_k=self.index_k_buffer,
++                host_index_k=hi if dev_idx is not None else None,
 +                page_size=ps,
 +                direction=TransferDirection.H2D,
 +            )
@@ -148,7 +164,7 @@
 +        # Flatten (layers, pool_pages) -> dim=0 so torch_npu index_select/index_copy_ stay strictly
 +        # in-place on dim=0 (avoiding torch_npu's 3.2 GB full-buffer transpose copy on dim=1!).
 +        with torch.npu.stream(def_stream):
-+            self._ensure_mla_bcast_buffers(device_pool)
++            self._ensure_mla_bcast_buffers(self.device_pool)
 +            cp = self._mla_bcast_chunk_pages
 +            pool_pages = dev_k.shape[1]
 +            k_dim = dev_k.shape[-1]
@@ -205,10 +221,11 @@
      def get_contiguous_buf_infos(self):
          """Return (data_ptrs, data_lens, item_lens) in the same format as device pool,
          for registering host memory with the disaggregation transfer engine."""
-@@ -161,6 +345,15 @@
+@@ -161,9 +352,21 @@
          # Ascend-specific: Aligns with NPUMLATokenToKVPool layout
          # Separately allocate k_buffer and v_buffer for easier data transfer.
          elif self.layout == "page_first_kv_split":
++            self.draft_host_buffers = []
 +            if self._mla_tp_dedup and self._mla_tp_rank != 0:
 +                self.k_buffer = torch.empty((0,), dtype=self.dtype, device="cpu")
 +                self.v_buffer = torch.empty((0,), dtype=self.dtype, device="cpu")
@@ -217,11 +234,51 @@
 +                    self.index_k_buffer = torch.empty(
 +                        (0,), dtype=self.dtype, device="cpu"
 +                    )
++                for _ in self.mtp_draft_device_pools:
++                    self.draft_host_buffers.append((self.k_buffer, self.v_buffer, self.index_k_buffer))
 +                return torch.empty((self.layer_num, 1), dtype=self.dtype, device="cpu")
              base_dims = (
                  self.page_num,
-                 self.layer_num,
-@@ -326,18 +519,25 @@
+-                self.layer_num,
++                self.target_layer_num,
+                 self.page_size,
+                 1,
+             )
+@@ -191,6 +394,33 @@
+                     pin_memory=self.pin_memory,
+                     allocator=self.allocator,
+                 )
++            for dp in self.mtp_draft_device_pools:
++                d_layers = dp.k_buffer.shape[0]
++                d_dims = (self.page_num, d_layers, self.page_size, 1)
++                dk = alloc_func(
++                    (*d_dims, dp.k_buffer.shape[-1]),
++                    dtype=dp.k_buffer.dtype,
++                    device=self.device,
++                    pin_memory=self.pin_memory,
++                    allocator=self.allocator,
++                )
++                dv = alloc_func(
++                    (*d_dims, dp.v_buffer.shape[-1]),
++                    dtype=dp.v_buffer.dtype,
++                    device=self.device,
++                    pin_memory=self.pin_memory,
++                    allocator=self.allocator,
++                )
++                di = None
++                if getattr(dp, "index_k_buffer", None) is not None:
++                    di = alloc_func(
++                        (*d_dims, dp.index_k_buffer.shape[-1]),
++                        dtype=dp.index_k_buffer.dtype,
++                        device=self.device,
++                        pin_memory=self.pin_memory,
++                        allocator=self.allocator,
++                    )
++                self.draft_host_buffers.append((dk, dv, di))
+             # Return k_buffer to preserve original kv_buffer and data_refs init logic,
+             # though Ascend doesn't use these parameters.
+             return self.k_buffer
+@@ -326,18 +556,33 @@
              if self.layout == "page_first_kv_split":
                  # Ascend-specific: transfer KV data for all layers when layer_id == 0
                  if device_layer_id == 0:
@@ -237,29 +294,37 @@
 -                        page_size=self.page_size,
 -                        direction=TransferDirection.H2D,
 -                    )
++                    if is_draft:
++                        d_idx = layer_id - self.device_pool.layer_num
++                        hk, hv, hi = self.draft_host_buffers[d_idx]
++                    else:
++                        hk, hv, hi = self.k_buffer, self.v_buffer, self.index_k_buffer
 +                    if self._mla_tp_dedup:
 +                        self._load_ascend_mla_tp_dedup(
 +                            device_pool=device_pool,
 +                            host_indices=host_indices,
 +                            device_indices=device_indices,
++                            host_k=hk,
++                            host_v=hv,
++                            host_idx=hi,
 +                        )
 +                    else:
 +                        transfer_kv_dim_exchange(
 +                            device_indices=device_indices,
 +                            host_indices=host_indices,
 +                            device_k=device_pool.k_buffer,
-+                            host_k=self.k_buffer,
++                            host_k=hk,
 +                            device_v=device_pool.v_buffer,
-+                            host_v=self.v_buffer,
++                            host_v=hv,
 +                            device_index_k=device_pool.index_k_buffer,
-+                            host_index_k=self.index_k_buffer,
++                            host_index_k=hi if device_pool.index_k_buffer is not None else None,
 +                            page_size=self.page_size,
 +                            direction=TransferDirection.H2D,
 +                        )
              else:
                  raise ValueError(f"Unsupported layout: {self.layout}")
          else:
-@@ -514,6 +714,8 @@
+@@ -514,6 +759,8 @@
                  raise ValueError(f"Unsupported layout: {self.layout}")
          elif io_backend == "kernel_ascend":
              if self.layout == "page_first_kv_split":
@@ -268,3 +333,24 @@
                  transfer_kv_dim_exchange(
                      device_indices=device_indices,
                      host_indices=host_indices,
+@@ -526,6 +773,20 @@
+                     page_size=self.page_size,
+                     direction=TransferDirection.D2H,
+                 )
++                for d_idx, dp in enumerate(self.mtp_draft_device_pools):
++                    dk, dv, di = self.draft_host_buffers[d_idx]
++                    transfer_kv_dim_exchange(
++                        device_indices=device_indices,
++                        host_indices=host_indices,
++                        device_k=dp.k_buffer,
++                        host_k=dk,
++                        device_v=dp.v_buffer,
++                        host_v=dv,
++                        device_index_k=getattr(dp, "index_k_buffer", None),
++                        host_index_k=di if getattr(dp, "index_k_buffer", None) is not None else None,
++                        page_size=self.page_size,
++                        direction=TransferDirection.D2H,
++                    )
+             else:
+                 raise ValueError(f"Unsupported layout: {self.layout}")
+         else:

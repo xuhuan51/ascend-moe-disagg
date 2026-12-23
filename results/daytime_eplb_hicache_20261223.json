@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-23T17:55:00+08:00",
-  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Online Dynamic EPLB-64 (14382/14383/14405) & AgentX 32K L2 HiCache 5-Way Ablation + MLA TP-Dedup HCCS Broadcast Breakthrough (14303/14353/14387/14418/14422/14438/14454)",
+  "generated_at": "2026-12-23T23:18:00+08:00",
+  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Shot 1 Online Dynamic EPLB-64 (14382/14383/14405), Shot 2 AgentX 32K L2 HiCache 5-Way Ablation + MLA TP-Dedup HCCS Broadcast (14303/14353/14387/14418/14422/14438/14454), and Shot 3 M5 MLA TP-Dedup HiCache + Native MTP-3 (14490)",
   "upstream_prs": [
     {
       "pr": 60754,
@@ -173,6 +173,39 @@
         "p1_backup_duration_avg_s": 0.001, "dropped_tokens_4p": 0,
         "pinned_host_ram_gb_per_p": 36.7,
         "ttft_under_1s_ratio": 0.5173, "ttft_under_2s_ratio": 0.7426
+      }
+    },
+    "14490": {
+      "run_dir": "runs/20261223T1905_M5_4p4d_ep64_hicache_tpdedup_mtp3_job14490",
+      "group": "M5_4p4d_ep64_hicache_tpdedup_mtp3",
+      "notes": "Shot 3 (M5): M4c MLA TP-Dedup + HCCS Broadcast (extended to support packed 1-layer MTP draft host pools on rank 0 only) stacked with Native MTP-3 (EAGLE steps=3, topk=1, draft=4). First run ever to complete all 409/409 AgentX 32K requests before the 25-min cutoff (22.1 min wall). Boosts out_tps to 144.47 tok/s (+30.4% vs M4c, +35.1% vs no-cache), cuts TPOT P50 to 36.50 ms (-23.5%), cuts E2E P50 to 11.74 s (-60.1% vs no-cache), and reaches 52.7x SLA goodput (0.1997 req/s). Trade-off vs M4c: 10/409 (2.4%) HTTP 200 empty_output errors and higher TPOT P95 (119.84 ms vs 48.31 ms).",
+      "config": {
+        "prefill_nodes": ["npu07", "npu08", "npu09", "npu10"],
+        "decode_nodes": ["npu11", "npu12", "npu13", "npu14"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "decode_graph_max_bs": 64, "decode_graph_bs_list": "16,32,64",
+        "prefill_max_total_tokens": 34816, "prefill_mem_fraction": 0.88,
+        "pd_chunked_prefill_size": 2048,
+        "spec_algo": "EAGLE", "spec_num_steps": 3, "spec_eagle_topk": 1, "spec_num_draft_tokens": 4,
+        "enable_eplb": 0, "prefill_enable_radix_cache": 1, "prefill_enable_hicache": 1,
+        "hicache_write_policy": "write_through_selective", "hicache_ratio": 8.0,
+        "hicache_io_backend": "kernel_ascend", "hicache_mla_tp_dedup": 1,
+        "hicache_mla_bcast_chunk_pages": 16
+      },
+      "agentx_replay": {
+        "total_requests": 409, "success_count": 399, "error_count": 10,
+        "error_summary": "10x HTTP 200 empty_output",
+        "hard_timed_out": false,
+        "wall_seconds": 1326.86, "total_input_tokens": 12184704, "total_output_tokens": 191690,
+        "output_tok_per_s": 144.47, "req_per_s": 0.3007, "goodput_2s_100ms_req_per_s": 0.1997,
+        "ttft_p50_s": 1.128, "ttft_p95_s": 17.41, "ttft_p99_s": 27.79,
+        "tpot_p50_ms": 36.50, "tpot_p95_ms": 119.84, "tpot_p99_ms": 219.52,
+        "e2e_p50_s": 11.74, "e2e_p95_s": 75.31,
+        "cache_hit_rate_4p": 0.9178, "kv_transfer_latency_ms_4p": 29.6,
+        "p1_kv_transfer_latency_ms": 25.7, "p1_backup_duration_sum_s": 1.48,
+        "p1_backup_duration_avg_s": 0.0006, "dropped_tokens_4p": 0,
+        "pinned_host_ram_gb_per_p": 37.2,
+        "ttft_under_1s_ratio": 0.2907, "ttft_under_2s_ratio": 0.6967
       }
     }
   },
