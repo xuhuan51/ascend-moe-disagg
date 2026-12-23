@@ -11,6 +11,11 @@
       "pr": 60808,
       "url": "https://github.com/sgl-project/sglang/pull/60808",
       "title": "[Fix] [NPU] eplb: Default P2P batch chunk size to 1 and synchronize per chunk on Ascend HCCL"
+    },
+    {
+      "pr": 60873,
+      "url": "https://github.com/sgl-project/sglang/pull/60873",
+      "title": "[Perf] [NPU] hicache: Add MLA host-memory TP deduplication with HCCS broadcast"
     }
   ],
   "microbench_14382_64die_ab": {

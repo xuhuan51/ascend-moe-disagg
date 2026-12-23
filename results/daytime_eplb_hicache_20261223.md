@@ -1,7 +1,7 @@
 # 910C GLM-5.3 W8A8 白天专项优化实测记录（2026-12-23）
 
 > **覆盖实验**：64-Die 在线动态 EPLB 死锁根因定位与调优（`Job 14382 / 14383 / 14405`）、AgentX 32K L2 HiCache 五路消融与自研 `MLA TP-Dedup + HCCS Broadcast` 系统级破局（`Job 14303 / 14353 / 14387 / 14418 / 14422 / 14438 / 14454`）
-> **对应上游 PR**：[sgl-project/sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [sgl-project/sglang#60808](https://github.com/sgl-project/sglang/pull/60808) · *(PR #3 Ascend MLA Host Dedup 筹备中)*
+> **对应上游 PR**：[sgl-project/sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [sgl-project/sglang#60808](https://github.com/sgl-project/sglang/pull/60808) · [sgl-project/sglang#60873](https://github.com/sgl-project/sglang/pull/60873)
 > **对应补丁**：[`0001-fix-npu-eplb-zerocopy-chunk1.patch`](../patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) · [`0002-npu-eplb-tp-prewarm.patch`](../patches/sglang/0002-npu-eplb-tp-prewarm.patch) · [`0003-npu-hicache-mla-tp-dedup-broadcast.patch`](../patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch)
 
 ---
