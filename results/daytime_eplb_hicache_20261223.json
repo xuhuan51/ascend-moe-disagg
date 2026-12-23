@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-23T15:38:00+08:00",
-  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Online Dynamic EPLB-64 (14382/14383/14405) & L2 HiCache Ablation (14353/14387)",
+  "generated_at": "2026-12-23T17:55:00+08:00",
+  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Online Dynamic EPLB-64 (14382/14383/14405) & AgentX 32K L2 HiCache 5-Way Ablation + MLA TP-Dedup HCCS Broadcast Breakthrough (14303/14353/14387/14418/14422/14438/14454)",
   "upstream_prs": [
     {
       "pr": 60754,
@@ -122,6 +122,74 @@
         {"name": "A3_2k1k", "c": 256, "ok": "256/256", "wall_s": 122.89, "out_tps": 2133.09, "ttft_p50_s": 30.15, "tpot_p50_ms": 72.08, "tpot_p99_ms": 76.11},
         {"name": "A3_2k1k", "c": 384, "ok": "337/384", "wall_s": 146.37, "out_tps": 2357.63, "ttft_p50_s": 38.29, "tpot_p50_ms": 79.52, "tpot_p99_ms": 81.72, "error_type": "HTTP 503 (router CB)"}
       ]
+    },
+    "14418": {
+      "run_dir": "runs/20261223T1544_M3_4p4d_ep64_l1radix_bounded_job14418",
+      "group": "M3_4p4d_ep64_l1radix_bounded",
+      "notes": "Pure L1 HBM Radix Cache control (HICACHE=0) + cache_aware bounded overflow (abs=2, rel=1.5). Turning off 588 GB 16x pinned Host RAM instantly restored 4P mean P->D SDMA from 3,833.1 ms (M2) to 105.5 ms (p1: 6,855.2 ms -> 108.1 ms), proving 16x pinned Host RAM exhaustion caused M1/M2 collapse.",
+      "config": {
+        "prefill_nodes": ["npu08", "npu09", "npu10", "npu11"],
+        "decode_nodes": ["npu12", "npu13", "npu14", "npu15"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "enable_eplb": 0, "prefill_enable_radix_cache": 1, "prefill_enable_hicache": 0
+      },
+      "agentx_replay": {
+        "total_requests": 333, "success_count": 333, "error_count": 0,
+        "wall_seconds": 1571.98, "total_input_tokens": 10065984, "total_output_tokens": 151065,
+        "output_tok_per_s": 96.10, "req_per_s": 0.2118, "goodput_2s_100ms_req_per_s": 0.0274,
+        "ttft_p50_s": 17.03, "ttft_p95_s": 60.38, "ttft_p99_s": 82.10,
+        "tpot_p50_ms": 47.09, "tpot_p95_ms": 47.57, "tpot_p99_ms": 47.96,
+        "e2e_p50_s": 31.01, "e2e_p95_s": 97.54,
+        "cache_hit_rate_4p": 0.2776, "kv_transfer_latency_ms_4p": 105.5, "pinned_host_ram_gb_per_p": 0.0
+      }
+    },
+    "14454": {
+      "run_dir": "runs/20261223T1711_M4c_4p4d_ep64_hicache_tpdedup_job14454",
+      "group": "M4c_4p4d_ep64_hicache_tpdedup",
+      "notes": "Custom SGLang patch 0003 (MLA TP-Dedup + HCCS Broadcast, chunk_pages=16, shared attn_tp HCCL group via NPU Events, dim=0 flat index_copy_). Cuts per-node pinned Host RAM 16x (588 GB -> 36.7 GB), restores 4P SDMA 70x (3,833.1 ms -> 54.8 ms, p1=32.7 ms), achieves 91.8% prefix cache hit rate, slashes TTFT P50 16.6x vs no-cache (16.39s -> 0.988s) and 25.9x vs vanilla M2 (25.63s -> 0.988s), and boosts SLA goodput 48.9x vs no-cache (0.0038 -> 0.1852 req/s). 51.7% (209/404) TTFT < 1s, 74.3% (300/404) < 2s. Sole timeout was a 13,727-output-token request hitting the 1620s hard drain cutoff.",
+      "config": {
+        "prefill_nodes": ["npu08", "npu09", "npu10", "npu11"],
+        "decode_nodes": ["npu12", "npu13", "npu14", "npu15"],
+        "decode_tp": 64, "decode_dp": 4, "decode_ep": 64, "dpa": 1,
+        "enable_eplb": 0, "prefill_enable_radix_cache": 1, "prefill_enable_hicache": 1,
+        "hicache_write_policy": "write_through_selective", "hicache_ratio": 8.0,
+        "hicache_io_backend": "kernel_ascend", "hicache_mla_tp_dedup": 1,
+        "hicache_mla_bcast_chunk_pages": 16
+      },
+      "agentx_replay": {
+        "total_requests": 405, "success_count": 404, "error_count": 1,
+        "wall_seconds": 1620.03, "total_input_tokens": 12360832, "total_output_tokens": 179552,
+        "output_tok_per_s": 110.83, "req_per_s": 0.2494, "goodput_2s_100ms_req_per_s": 0.1852,
+        "ttft_p50_s": 0.988, "ttft_p95_s": 14.79, "ttft_p99_s": 26.08,
+        "tpot_p50_ms": 47.71, "tpot_p95_ms": 48.31, "tpot_p99_ms": 53.28,
+        "e2e_p50_s": 13.06, "e2e_p95_s": 74.82,
+        "cache_hit_rate_4p": 0.9181, "kv_transfer_latency_ms_4p": 54.8,
+        "p1_kv_transfer_latency_ms": 32.7, "p1_backup_duration_sum_s": 1.22,
+        "p1_backup_duration_avg_s": 0.001, "dropped_tokens_4p": 0,
+        "pinned_host_ram_gb_per_p": 36.7,
+        "ttft_under_1s_ratio": 0.5173, "ttft_under_2s_ratio": 0.7426
+      }
+    }
+  },
+  "microbench_14422_14438_mla_tp_dedup_16d": {
+    "hardware_microbench_14422": {
+      "job_id": "14422",
+      "node": "npu06",
+      "world_size": 16,
+      "workload": "Exact GLM-5.3 DSA 32K x 78 layers (3.60 GB/die, 57.58 GB across 16 dies)",
+      "mode_A_16x_pcie": {"h2d_ms": 217.6, "agg_bw_gbps": 265.0, "d2h_ms": 312.2, "pinned_ram_ratio": 16},
+      "mode_B1_rank0_pcie_hccs_bcast": {"h2d_ms": 212.6, "pcie_ms": 69.1, "hccs_bcast_ms": 32.4, "d2h_ms": 86.5, "d2h_speedup": 3.61, "verified_all16": true, "pinned_ram_ratio": 1}
+    },
+    "dualstream_integration_14438": {
+      "job_id": "14438",
+      "node": "npu06",
+      "world_size": 16,
+      "rank0_host_gb": 4.22,
+      "other_ranks_host_bytes": 0,
+      "d2h_ms": 88.8,
+      "med_h2d_ms": 320.4,
+      "all16_byte_exact": true,
+      "exit_code": 0
     }
   }
 }

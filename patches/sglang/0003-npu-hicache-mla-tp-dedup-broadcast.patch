@@ -1,0 +1,270 @@
+--- patches/sglang/mla.py.orig	2026-12-23 16:01:08.273791313 +0800
++++ patches/sglang/mla.py	2026-12-23 17:11:28.184355372 +0800
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import logging
++import os
+ from typing import Optional, Sequence
+ 
+ import torch
+@@ -71,6 +72,18 @@
+     ):
+         self.override_kv_cache_dim = override_kv_cache_dim
+         self.mtp_draft_device_pools = tuple(mtp_draft_device_pools)
++        self._mla_tp_dedup = False
++        self._mla_tp_rank = 0
++        self._mla_tp_root_rank = 0
++        self._mla_tp_size = 1
++        self._mla_bcast_group = None
++        self._mla_bcast_chunk_pages = max(
++            1, int(os.environ.get("SGLANG_ASCEND_HICACHE_MLA_BCAST_CHUNK_PAGES", "16"))
++        )
++        self._bcast_k_flat = None
++        self._bcast_v_flat = None
++        self._bcast_idx_flat = None
++        self._init_npu_mla_tp_dedup(layout=layout, dcp_size=dcp_size, device=device, device_pool=device_pool)
+         super().__init__(
+             device_pool,
+             host_to_device_ratio,
+@@ -114,6 +127,177 @@
+             ]
+         self._init_write_back_staging_buffers()
+ 
++    def _init_npu_mla_tp_dedup(
++        self,
++        *,
++        layout: str,
++        dcp_size: int,
++        device: str,
++        device_pool: MLATokenToKVPool,
++    ) -> None:
++        if not (
++            _is_npu
++            and os.environ.get("SGLANG_ASCEND_HICACHE_MLA_TP_DEDUP", "0") == "1"
++            and layout == "page_first_kv_split"
++            and dcp_size == 1
++            and device == "cpu"
++            and torch.distributed.is_initialized()
++        ):
++            return
++        try:
++            from sglang.srt.distributed.parallel_state import get_attn_tp_group
++
++            attn_tp = get_attn_tp_group()
++        except Exception:
++            return
++        if attn_tp is None or attn_tp.world_size <= 1:
++            return
++        # Reuse existing attn_tp.device_group (0 extra HCCL HBM buffers, 0 extra HW streams).
++        # Broadcasts are serialized onto default_stream via NPU events so they never collide
++        # with compute-stream AllReduce on the same communicator.
++        self._mla_tp_dedup = True
++        self._mla_tp_rank = attn_tp.rank_in_group
++        self._mla_tp_root_rank = attn_tp.ranks[0]
++        self._mla_tp_size = attn_tp.world_size
++        self._mla_bcast_group = attn_tp.device_group
++        if self._mla_tp_rank == 0:
++            logger.info(
++                "[HiCache MLA TP-Dedup] Enabled on attn_tp_size=%d (root=%d, chunk_pages=%d, shared attn_tp HCCL group): "
++                "only rank 0 allocates Host pinned KV (saving %dx host RAM) and performs D2H/H2D; "
++                "H2D broadcasts via default_stream HCCS.",
++                self._mla_tp_size,
++                self._mla_tp_root_rank,
++                self._mla_bcast_chunk_pages,
++                self._mla_tp_size,
++            )
++
++    def _ensure_mla_bcast_buffers(self, device_pool: MLATokenToKVPool) -> None:
++        if self._bcast_k_flat is not None:
++            return
++        dev_k = device_pool.k_buffer
++        dev_v = device_pool.v_buffer
++        dev_idx = device_pool.index_k_buffer
++        layers = dev_k.shape[0]
++        cp = self._mla_bcast_chunk_pages
++        ps = self.page_size
++        self._bcast_k_flat = torch.empty(
++            layers * cp * ps * dev_k.shape[-1], dtype=dev_k.dtype, device=dev_k.device
++        )
++        self._bcast_v_flat = torch.empty(
++            layers * cp * ps * dev_v.shape[-1], dtype=dev_v.dtype, device=dev_v.device
++        )
++        if dev_idx is not None:
++            self._bcast_idx_flat = torch.empty(
++                layers * cp * ps * dev_idx.shape[-1],
++                dtype=dev_idx.dtype,
++                device=dev_idx.device,
++            )
++
++    def _load_ascend_mla_tp_dedup(
++        self,
++        device_pool: MLATokenToKVPool,
++        host_indices: torch.Tensor,
++        device_indices: torch.Tensor,
++    ) -> None:
++        n_tok = len(device_indices)
++        if n_tok == 0:
++            return
++        assert n_tok % self.page_size == 0, (
++            f"HiCache MLA TP-Dedup requires page-aligned indices: {n_tok=} {self.page_size=}"
++        )
++        num_pages = n_tok // self.page_size
++        dev_k = device_pool.k_buffer
++        dev_v = device_pool.v_buffer
++        dev_idx = device_pool.index_k_buffer
++        layers = dev_k.shape[0]
++        ps = self.page_size
++        h2d_stream = torch.npu.current_stream()
++        def_stream = torch.npu.default_stream(dev_k.device)
++
++        dev_page_ids = (
++            device_indices.reshape(num_pages, ps)[:, 0] // ps
++        ).to(device=dev_k.device, dtype=torch.int64, non_blocking=True)
++        dev_page_ids.record_stream(h2d_stream)
++        dev_page_ids.record_stream(def_stream)
++
++        # Step 1: Only attn_tp rank 0 pulls KV from pinned Host RAM via PCIe on h2d_stream
++        if self._mla_tp_rank == 0:
++            transfer_kv_dim_exchange(
++                device_indices=device_indices,
++                host_indices=host_indices,
++                device_k=dev_k,
++                host_k=self.k_buffer,
++                device_v=dev_v,
++                host_v=self.v_buffer,
++                device_index_k=dev_idx,
++                host_index_k=self.index_k_buffer,
++                page_size=ps,
++                direction=TransferDirection.H2D,
++            )
++
++        # Bridge h2d_stream -> default_stream so HCCL broadcast shares attn_tp.device_group safely
++        ev_h2d_done = torch.npu.Event()
++        ev_h2d_done.record(h2d_stream)
++        def_stream.wait_event(ev_h2d_done)
++
++        # Step 2: Chunked broadcast from rank 0 on default_stream (~225 MB staging for cp=16)
++        # Flatten (layers, pool_pages) -> dim=0 so torch_npu index_select/index_copy_ stay strictly
++        # in-place on dim=0 (avoiding torch_npu's 3.2 GB full-buffer transpose copy on dim=1!).
++        with torch.npu.stream(def_stream):
++            self._ensure_mla_bcast_buffers(device_pool)
++            cp = self._mla_bcast_chunk_pages
++            pool_pages = dev_k.shape[1]
++            k_dim = dev_k.shape[-1]
++            v_dim = dev_v.shape[-1]
++            idx_dim = dev_idx.shape[-1] if dev_idx is not None else 0
++            root = self._mla_tp_root_rank
++            group = self._mla_bcast_group
++
++            dev_k_flat = dev_k.view(layers * pool_pages, ps, 1, k_dim)
++            dev_v_flat = dev_v.view(layers * pool_pages, ps, 1, v_dim)
++            dev_idx_flat = (
++                dev_idx.view(layers * pool_pages, ps, 1, idx_dim)
++                if dev_idx is not None
++                else None
++            )
++            layer_offsets = (
++                torch.arange(layers, device=dev_k.device, dtype=torch.int64) * pool_pages
++            ).unsqueeze(1)
++
++            for p0 in range(0, num_pages, cp):
++                p1 = min(p0 + cp, num_pages)
++                c = p1 - p0
++                flat_pids = (layer_offsets + dev_page_ids[p0:p1].unsqueeze(0)).reshape(-1)
++                sk = self._bcast_k_flat[: layers * c * ps * k_dim].view(layers * c, ps, 1, k_dim)
++                sv = self._bcast_v_flat[: layers * c * ps * v_dim].view(layers * c, ps, 1, v_dim)
++                si = (
++                    self._bcast_idx_flat[: layers * c * ps * idx_dim].view(
++                        layers * c, ps, 1, idx_dim
++                    )
++                    if dev_idx_flat is not None
++                    else None
++                )
++                if self._mla_tp_rank == 0:
++                    torch.index_select(dev_k_flat, 0, flat_pids, out=sk)
++                    torch.index_select(dev_v_flat, 0, flat_pids, out=sv)
++                    if si is not None:
++                        torch.index_select(dev_idx_flat, 0, flat_pids, out=si)
++                torch.distributed.broadcast(sk, src=root, group=group)
++                torch.distributed.broadcast(sv, src=root, group=group)
++                if si is not None:
++                    torch.distributed.broadcast(si, src=root, group=group)
++                if self._mla_tp_rank != 0:
++                    dev_k_flat.index_copy_(0, flat_pids, sk)
++                    dev_v_flat.index_copy_(0, flat_pids, sv)
++                    if si is not None:
++                        dev_idx_flat.index_copy_(0, flat_pids, si)
++
++            ev_bcast_done = torch.npu.Event()
++            ev_bcast_done.record(def_stream)
++
++        # Bridge default_stream -> h2d_stream so L2TransferEngine ack_finish waits for broadcast
++        h2d_stream.wait_event(ev_bcast_done)
++
+     def get_contiguous_buf_infos(self):
+         """Return (data_ptrs, data_lens, item_lens) in the same format as device pool,
+         for registering host memory with the disaggregation transfer engine."""
+@@ -161,6 +345,15 @@
+         # Ascend-specific: Aligns with NPUMLATokenToKVPool layout
+         # Separately allocate k_buffer and v_buffer for easier data transfer.
+         elif self.layout == "page_first_kv_split":
++            if self._mla_tp_dedup and self._mla_tp_rank != 0:
++                self.k_buffer = torch.empty((0,), dtype=self.dtype, device="cpu")
++                self.v_buffer = torch.empty((0,), dtype=self.dtype, device="cpu")
++                self.index_k_buffer = None
++                if self.device_pool.index_head_dim is not None:
++                    self.index_k_buffer = torch.empty(
++                        (0,), dtype=self.dtype, device="cpu"
++                    )
++                return torch.empty((self.layer_num, 1), dtype=self.dtype, device="cpu")
+             base_dims = (
+                 self.page_num,
+                 self.layer_num,
+@@ -326,18 +519,25 @@
+             if self.layout == "page_first_kv_split":
+                 # Ascend-specific: transfer KV data for all layers when layer_id == 0
+                 if device_layer_id == 0:
+-                    transfer_kv_dim_exchange(
+-                        device_indices=device_indices,
+-                        host_indices=host_indices,
+-                        device_k=device_pool.k_buffer,
+-                        host_k=self.k_buffer,
+-                        device_v=device_pool.v_buffer,
+-                        host_v=self.v_buffer,
+-                        device_index_k=device_pool.index_k_buffer,
+-                        host_index_k=self.index_k_buffer,
+-                        page_size=self.page_size,
+-                        direction=TransferDirection.H2D,
+-                    )
++                    if self._mla_tp_dedup:
++                        self._load_ascend_mla_tp_dedup(
++                            device_pool=device_pool,
++                            host_indices=host_indices,
++                            device_indices=device_indices,
++                        )
++                    else:
++                        transfer_kv_dim_exchange(
++                            device_indices=device_indices,
++                            host_indices=host_indices,
++                            device_k=device_pool.k_buffer,
++                            host_k=self.k_buffer,
++                            device_v=device_pool.v_buffer,
++                            host_v=self.v_buffer,
++                            device_index_k=device_pool.index_k_buffer,
++                            host_index_k=self.index_k_buffer,
++                            page_size=self.page_size,
++                            direction=TransferDirection.H2D,
++                        )
+             else:
+                 raise ValueError(f"Unsupported layout: {self.layout}")
+         else:
+@@ -514,6 +714,8 @@
+                 raise ValueError(f"Unsupported layout: {self.layout}")
+         elif io_backend == "kernel_ascend":
+             if self.layout == "page_first_kv_split":
++                if self._mla_tp_dedup and self._mla_tp_rank != 0:
++                    return
+                 transfer_kv_dim_exchange(
+                     device_indices=device_indices,
+                     host_indices=host_indices,

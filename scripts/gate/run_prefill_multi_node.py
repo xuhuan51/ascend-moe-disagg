@@ -53,6 +53,17 @@ def mount(source, target, mode):
 mount(env["MODEL"], "/mnt", "ro")
 mount(env["WORK"], "/tmp/pd-study", "rw")
 mount(Path(env["WORK"]) / "scripts/gate/python_override", "/tmp/pd-study/python_override", "ro")
+mla_host_patch = Path(env["WORK"]) / "patches/sglang/mla.py"
+if (
+    env.get("PREFILL_ENABLE_HICACHE", "0") == "1"
+    and env.get("PREFILL_HICACHE_MLA_TP_DEDUP", "0") == "1"
+    and mla_host_patch.exists()
+):
+    mount(
+        mla_host_patch,
+        "/sgl-workspace/sglang/python/sglang/srt/mem_cache/pool_host/mla.py",
+        "ro",
+    )
 for path in devices:
     mount(path, path, "rw")
 for path in map(Path, ("/usr/local/Ascend/driver", "/usr/local/Ascend/firmware", "/usr/local/dcmi",
@@ -101,6 +112,8 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "PREFILL_HICACHE_RATIO": env.get("PREFILL_HICACHE_RATIO", ""),
         "PREFILL_HICACHE_IO_BACKEND": env.get("PREFILL_HICACHE_IO_BACKEND", ""),
         "PREFILL_HICACHE_WRITE_POLICY": env.get("PREFILL_HICACHE_WRITE_POLICY", ""),
+        "SGLANG_ASCEND_HICACHE_MLA_TP_DEDUP": env.get("PREFILL_HICACHE_MLA_TP_DEDUP", "0"),
+        "SGLANG_ASCEND_HICACHE_MLA_BCAST_CHUNK_PAGES": env.get("PREFILL_HICACHE_MLA_BCAST_CHUNK_PAGES", "16"),
         "P2_ROUTER_PREFILL_POLICY": env.get("P2_ROUTER_PREFILL_POLICY", ""),
         "P2_ROUTER_DECODE_POLICY": env.get("P2_ROUTER_DECODE_POLICY", ""),
         "P2_ROUTER_CACHE_THRESHOLD": env.get("P2_ROUTER_CACHE_THRESHOLD", ""),

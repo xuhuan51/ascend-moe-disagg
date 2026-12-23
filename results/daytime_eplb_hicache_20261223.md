@@ -1,8 +1,8 @@
 # 910C GLM-5.3 W8A8 白天专项优化实测记录（2026-12-23）
 
-> **覆盖实验**：64-Die 在线动态 EPLB 死锁根因定位与调优（`Job 14382 / 14383 / 14405`）、L2 HiCache 消融与 MLA 16× PCIe 墙实证（`Job 14353 / 14387`）
-> **对应上游 PR**：[sgl-project/sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [sgl-project/sglang#60808](https://github.com/sgl-project/sglang/pull/60808)
-> **对应补丁**：[`0001-fix-npu-eplb-zerocopy-chunk1.patch`](../patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) · [`0002-npu-eplb-tp-prewarm.patch`](../patches/sglang/0002-npu-eplb-tp-prewarm.patch)
+> **覆盖实验**：64-Die 在线动态 EPLB 死锁根因定位与调优（`Job 14382 / 14383 / 14405`）、AgentX 32K L2 HiCache 五路消融与自研 `MLA TP-Dedup + HCCS Broadcast` 系统级破局（`Job 14303 / 14353 / 14387 / 14418 / 14422 / 14438 / 14454`）
+> **对应上游 PR**：[sgl-project/sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [sgl-project/sglang#60808](https://github.com/sgl-project/sglang/pull/60808) · *(PR #3 Ascend MLA Host Dedup 筹备中)*
+> **对应补丁**：[`0001-fix-npu-eplb-zerocopy-chunk1.patch`](../patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) · [`0002-npu-eplb-tp-prewarm.patch`](../patches/sglang/0002-npu-eplb-tp-prewarm.patch) · [`0003-npu-hicache-mla-tp-dedup-broadcast.patch`](../patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch)
 
 ---
 
@@ -28,17 +28,30 @@
 
 ---
 
-## 2. 第二枪：AgentX 32K L2 HiCache 消融与 MLA 16× PCIe 墙实证
+## 2. 第二枪：AgentX 32K 五路受控消融与 `MLA TP-Dedup + HCCS Broadcast` 破局
 
-| 实验 (`4P + 1×EP64`, AgentX 32K) | 缓存配置 | 命中率 | 完成数 / 窗口 | 输出吞吐 | TTFT P50 / P95 / P99 | TPOT P50 |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`14303` 基线** | 无缓存 (`round_robin`) | `0%` | `304/304` (22m) | **`106.9 tok/s`** | **`16.39s` / `29.72s` / `33.87s`** | `47.14ms` |
-| **`14353` (`M1`)** | L1+L2 (`write_through`, `r=4`, `abs=2, rel=1.5`) | `76.1%` | `164/170` (27m) | `55.8 tok/s` | `22.17s` / `298.06s` / `389.81s` | `46.69ms` |
-| **`14387` (`M2`)** | L1+L2 (`write_through_selective`, `r=8`, `abs=2, rel=1.5`) | **`76.9%`** (峰值 `99.61%`) | `180/182` (27m) | `60.6 tok/s` | `25.63s` / `249.51s` / `276.24s` | **`46.20ms`** |
+### 2.1 16-Die 硬件微基准与双流集成验证（`npu06`，GLM-5.3 DSA 32K × 78 层 = `3.60 GB/die`，16 卡合计 `57.58 GB`）
 
-### 核心根因与优化方向
-1. **物理墙量化**：Prefill 侧采用单机 `TP16`（无 DPA），GLM-5.3 MLA 压缩 KV（`~90 KB/token/die`）在机内 16 张 Die 上**全量复制 16 份**。单条 32K L2 命中需经 PCIe 拉回 `32,384 × 90 KB × 16 ≈ 46.6 GB`，叠加上当前 `kernel_ascend` 16 进程并发争抢 PCIe，实测读回需 **`34–43s`**，比 16×910C 从零现算（`16.39s`）慢 **2.3×**。
-2. **三条破局路径**：
-   - **路径 A（零 PCIe 立即生效 — `M3`）**：关闭 L2 HiCache（`HICACHE=0`），仅保留纯 L1 HBM Radix Cache + 有界溢出路由（`abs=2, rel=1.5`）；
-   - **路径 B（系统内核级优化 — Rank 0 PCIe + HCCS Broadcast）**：针对 MLA TP 复制特性，改为仅由 `TP rank 0` 经 PCIe 读入 1 份 KV（`2.9 GB`），再通过机内 HCCS 高速总线广播给其余 15 张 Die，将理论加载耗时从 `~40s` 压降至 `~3s`；
-   - **路径 C（并行架构级优化 — Prefill DPA）**：单机 Prefill 改为 `DP4 + TP4 + EP16`，将 KV 复制倍数从 `16×` 降至 `4×`（L1 显存容量翻 4 倍、L2 PCIe 流量降 4 倍）。
+| 实验 | 方案 | H2D 延迟 | D2H 延迟 | 单节点锁页 Host RAM | 16-Die 字节级校验 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **`14422` Mode A** | 16 卡并发 `transfer_kv_dim_exchange`（原生行为） | `217.6 ms` (`265 GB/s`) | `312.2 ms` | `16×` (`588 GB` @ `r=8`) | N/A |
+| **`14422` Mode B1** | Rank 0 PCIe + 16-Die HCCS Broadcast | **`212.6 ms`** (PCIe `69.1ms` + HCCS `32.4ms`) | **`86.5 ms` (`3.61×`)** | **`1×` (`36.7 GB` @ `r=8`)** | **`True`** |
+| **`14438` 集成测试** | 补丁 `0003` 双流 + 共享 `attn_tp` HCCL + `dim=0` 展平 | `320.4 ms` (中位) | **`88.8 ms`** | Rank 0 `4.22 GB` / 其余 **`0 B`** | **`True` (`exit 0`)** |
+
+### 2.2 端到端 8 机 128-Die 五路受控消融（`4P + 1×EP64`, AgentX 32K）
+
+| 实验 | 缓存配置 | 4P 命中率 | 完成数 | 输出吞吐 | SLA Goodput (`≤2s & ≤100ms`) | TTFT P50 / P95 / P99 | E2E P50 | 4P 平均 SDMA 延迟 | 单节点锁页 RAM |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`14303` 基线** | 无缓存 (`round_robin`) | `0%` | `304/304` (22m) | `106.95 tok/s` | `0.0038 req/s` | `16.39s` / `29.72s` / `33.87s` | `29.41s` | `49.7 ms` | `0 GB` |
+| **`14353` (`M1`)** | 原生 HiCache (`write_through`, `r=4`) | `76.1%` | `164/170` (27m) | `55.80 tok/s` | `0.0130 req/s` | `22.17s` / `298.06s` / `389.81s` | `44.84s` | `2,858.9 ms` | `~294 GB` (16×) |
+| **`14387` (`M2`)** | 原生 HiCache (`selective`, `r=8`) | `83.2%` | `180/182` (27m) | `60.63 tok/s` | `0.0105 req/s` | `25.63s` / `249.51s` / `276.24s` | `43.91s` | `3,833.1 ms` (`p1=6,855ms`) | `~588 GB` (16×) |
+| **`14418` (`M3`)** | 纯 L1 显存 Radix (`HICACHE=0`, bounded) | `27.8%` | `333/333` (26.2m) | `96.10 tok/s` | `0.0274 req/s` | `17.03s` / `60.38s` / `82.10s` | `31.01s` | `105.5 ms` | `0 GB` |
+| **`14454` (`M4c`)** | **自研补丁 `0003` (`MLA TP-Dedup + HCCS`)** | **`91.8%`** | **`404/405`** (27m) | **`110.83 tok/s`** | **`0.1852 req/s` (`48.9×`)** | **`0.988s` (`16.6×`) / `14.79s` / `26.08s`** | **`13.06s` (`-55.6%`)** | **`54.8 ms` (`70.0×` vs M2)** | **`36.7 GB` (`16×`↓)** |
+
+### 2.3 根因闭环与关键工程发现
+1. **证伪“PCIe 慢”假说，锁定真正根因**：`14422` 证明 910C 16 卡并发 PCIe 实测带宽达 `265 GB/s`（`217.6 ms`）；`14418`（M3）关闭 L2 锁页内存后，P→D SDMA 立即从 `3,833.1 ms` 恢复至 `105.5 ms`。真凶是上游 `MLATokenToKVPoolHost` 在 16 张 TP 卡上独立申请 16 份**完全相同**的锁页主机内存（`r=8.0` 时 `588 GB` 占满主机），造成 OS/DMA 严重争抢，将 P→D SDMA 拖垮 `70×`、写回耗时拖垮至 `3.69–4.62 s/op`。
+2. **三项 NPU 工程铁律（补丁 `0003`）**：
+   - **Rank 0 独占锁页 Host KV + 16-Die HCCS 广播**：锁页主机内存直降 `16×`（`588 GB → 36.7 GB`），`p1` 写回耗时从 `4,249s`（`3.69s/op`）降至 `1.22s`（`0.001s/op`，`drop=0`）；
+   - **复用现有 `attn_tp.device_group` + NPU Event 跨流桥接**：避免新建 16-rank HCCL 通信组消耗 `~3.5 GB` HBM（`HCCL_BUFFSIZE=1536`）及耗尽硬件 SQ/CQ 流（`stream_id=146`）；分块 `chunk_pages=16` 仅占 `225 MB` 暂存显存；
+   - **展平 `(layers, pool_pages)` 至 `dim=0` 原地 `index_select`/`index_copy_`**：绕过 `torch_npu` 对非 `dim=0` `index_copy_` 执行整张 5-D 张量（`3.21 GB`）全量转置拷贝导致的 OOM。
+3. **亚秒级 32K 首字体验**：`14454`（M4c）中 **51.7%（209/404）请求 TTFT < 1s、74.3%（300/404）< 2s**；唯一 1 条超时为 `output_tokens_expected=13,727`（纯解码耗时 ~11 分钟）在 `1620s` 硬排空窗口被截断。
