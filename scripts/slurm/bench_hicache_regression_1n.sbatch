@@ -5,7 +5,6 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=128
 #SBATCH --gres=npu:8
-#SBATCH --nodelist=npu23
 #SBATCH --exclude=npu02
 #SBATCH --time=02:00:00
 #SBATCH --mem=500G
