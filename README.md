@@ -1,7 +1,7 @@
 # Ascend 910C · 256-Die MoE Disaggregated Serving Architecture & Full-Stack Optimization
 
 > **国产昇腾 910C（Ascend A3，双 Die 封装）16 机 256-Die（128 卡）超大规模 MoE PD 分离推理架构、底层系统攻关与全栈可观测平台**
-> 面向 **GLM-5.3 W8A8**（750B / 78 层 / 75 MoE 层 / 256 路由专家 / 原生 1 层 MTP，比 DeepSeek-V3 61 层多 28% 串行层数）与 **AgentX 32K 多轮工作流**，从 4 机（64D）演进至 **16 机（256D / 128 卡）**，完整打通 **ACLGraph 静态图**、**MemFabric SDMA 零 OOM**、**64-Die Online EPLB 热重排**、**自研 `MLA TP-Dedup + HCCS Broadcast` HiCache**、**有界溢出前缀路由** 与 **Native MTP-3**，实现峰值 **`4,258.9 output tok/s`**（总吞吐 **`12,777–16,174 total tok/s` = `100–126 tok/s/910C卡`**，Decode 稳态峰值 **`~118 output tok/s/Decode卡`**，`768/768` 零截断）、`4k/4k` 长思考 **`39.5 tok/s/user`（`TPOT 25.3ms`）** 与 32K Agent 工作流 **`16.25×`（16 机）/ `52.7×`（8 机）SLA Goodput** 跃升（上游 PR：[sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [#60808](https://github.com/sgl-project/sglang/pull/60808) · [#60873](https://github.com/sgl-project/sglang/pull/60873)）。
+> 面向 **GLM-5.3 W8A8**（750B / 78 层 / 75 MoE 层 / 256 路由专家 / 原生 1 层 MTP，比 DeepSeek-V3 61 层多 28% 串行层数）与 **AgentX 32K 多轮工作流**，从 4 机（64D）演进至 **16 机（256D / 128 卡）**，完整打通 **ACLGraph 静态图**、**MemFabric SDMA 零 OOM**、**64-Die Online EPLB 热重排**、**自研 `MLA TP-Dedup + HCCS Broadcast` HiCache**、**有界溢出前缀路由** 与 **Native MTP-3**，实现离线饱和峰值 **`4,258.9 output tok/s`**（`A3_2k1k c=768`, `768/768` 零截断，此时 `TTFT P50=43.12s / TPOT P50=118.9ms / SLA Goodput=0`；总吞吐 `12,777–16,174 total tok/s` = `100–126 tok/s/910C卡`）与 32K Agent 工作流在 **`8s/50ms` 生产 SLA** 下的 **`16.25×` Goodput** 跃升（`TTFT P50 14.69s → 1.24s`、`TPOT P50 49.5ms → 34.5ms`；上游 PR：[sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [#60808](https://github.com/sgl-project/sglang/pull/60808) · [#60873](https://github.com/sgl-project/sglang/pull/60873)）。
 
 ---
 
@@ -45,11 +45,11 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Stage 0 → 1** | 启用 **ACLGraph 静态图捕获** + 多核持久化编译缓存 | Decode 吞吐 **`0.08 → 139+ tok/s`**（>1,700×） | 消除 Eager 模式下 910C 逐层下发与动态 shape 阻塞 |
 | **Stage 2** | 穿透驱动层根治 **SDMA `halMemAlloc` OOM (`207001`)** | `KVTransferError` **`202 → 0`**，`SDMA_OOM = 0` | 精确 HBM 预算模型（`0.90 / 40960`）为 `device_id=0` 留足会话余量 |
-| **Stage 3** | **PD 分离 vs Non-PD 混部**（`4P+1×EP64` 落地） | AgentX 32K 吞吐 **`4.65×`**（`23.0 → 107.0 tok/s`）<br>TPOT P99 压降 **`30.5×`**（`1,466ms → 48ms`） | 消除 Chunked Prefill 抢占 Decode 算力与打断 NPU Graph（`95% → 100%`） |
+| **Stage 3** | **PD 分离 vs Non-PD 混部**（8 机 `4P+1×EP64` vs 4 机 Non-PD） | 单 Die 归一化吞吐 **`2.33×`**（`0.36 → 0.84 tok/s/Die`，绝对吞吐 `23.0 → 107.0 tok/s`）<br>TPOT P99 压降 **`30.5×`**（`1,466ms → 48ms`） | 消除 Chunked Prefill 抢占 Decode 算力与打断 NPU Graph（`95% → 100%`）；同卡数 4N/8N 对照脚手架已就绪 |
 | **Stage 4** | **大 EP 池化与 P:D 黄金配平**（`1×EP64` vs `2×EP32` vs `6P2D`） | 8 机同 128D 吞吐 **`2,037.5 tok/s`**<br>领先 `2×EP32` **+22.5%**、领先 `6P2D` **+95.1%** | 4 专家/Die 释放统一 262K 共享 KV 池，彻底清零驱逐（`retracted: 4/8 → 0`） |
 | **Stage 5** | **256-Die 百卡水平扩展**（`H1 #14300` `8P+2×EP64`） | Weak Scaling **`1.97×–2.11×`（`98.5%–105.4%`）**<br>初步冲顶 **`3,387.1 tok/s`**（`c=384` 暴露控制面瓶颈） | 8P 共享池统计复用将同负载 TTFT 压低 **22%–31%** |
 | **Stage 6** | **L3 专家热点画像（`#14310`）+ 64-Die Online EPLB 修复（`#14405`）** | 定位逐层 **`7.50×–12.30×`** 热点偏斜<br>修复 `chunk=32` 死锁 -> `Balancedness` **`2.69×`**, `2,357.6 tok/s` | 修复跨 4 机全员重排死锁（[`0001`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) / [`0002`](patches/sglang/0002-npu-eplb-tp-prewarm.patch)），8 机 `c=256` `+4.7%` |
-| **Stage 7** | **256-Die 峰谷再破顶**（`H4b #14596`: EPLB-64 + `ulimit -n 65536` + `bs<=96`） | **`A3 c=768` 达 `4,258.9 tok/s`（`768/768` 零报错）**<br>`c=512: 4,016.5 tok/s` · `8k/1k c=384: 1,797.1 tok/s` | 解除 FD 限制与 batch 门限，零驱逐、零 KV 失败跑满 256 卡 |
+| **Stage 7** | **256-Die 饱和冲顶**（`H4b #14596`: EPLB-64 + `ulimit -n 65536` + `bs<=96`） | **离线饱和峰值 `A3 c=768` 达 `4,258.9 tok/s`（`768/768` 零截断）**<br>注：高并发饱和态 `TTFT 43.1s / TPOT 118.9ms`（`SLA Goodput=0`）；在线 SLA 上限需由 QPS 到达率扫描测定 | 解除 FD 限制与 batch 门限，零驱逐、零 KV 失败跑满 256 卡 |
 | **Stage 8** | **自研 `MLA TP-Dedup + HCCS Broadcast` HiCache（`M4c #14454`）** | 8 机 AgentX 32K 命中 **`91.8%`**，`TTFT P50` **`16.39s → 0.988s`**<br>锁页 Host RAM **`16×`↓（`588 → 36.7 GB`）**，Goodput **`48.9×`** | 根除 16 卡重复锁页 DMA 争抢（SDMA `3,833ms → 54.8ms`），合入 [`0003`](patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch) |
 | **Stage 9** | **16 机全栈合龙：`H5 (#14642)` & `H6 + Native MTP-3 (#14670)`** | `H5`: 85.35% 命中，TTFT P50 **`1.24s`**，Goodput `0.162 req/s`<br>`H6`: **AgentX `152.43 tok/s` (`+30.7%`)，TPOT `34.5ms`**<br>**`4k/4k c=48` 达 `1,505.2 tok/s` @ TPOT `25.3ms` (`len=3.924`)** | `cache_aware(abs=2, rel=1.5)` + `M4c` + `EPLB-64` + `MTP-3` 全量跑通 16 机高并发 32K 工作流与长推理输出 |
 | **Stage 10** | **Prefill 并行 A/B（`#14620`）& 16 机 P:D 配比边界（`H7 #14671`）** | 实证保留 `TP16+EP16`（`DP2+TP8` 因 `2.00 GB` DeepEP OOM 退出）<br>`12P+1×EP64` 在 `16k/1k` 领先 `8P8D` **`+11.9%..+44.5%`** | 精准划定 **Prefill-bound (`12P4D`)** 与 **Decode-bound (`8P8D`)** 的生产拓扑切换阈值 |
@@ -116,9 +116,11 @@ flowchart LR
   - **`H1 (#14300)`**（RR, 无缓存）：`TTFT P50 = 14.69s`, `TPOT P50 = 46.2ms`, `SLA Goodput (8s/50ms) = 0.012 req/s`
   - **`H2 (#14301)`**（L1 Radix, `abs=64`）：`27.26%` 命中，`Goodput = 0.057 req/s`（`4.75×`），但默认 `abs=64` 致 `TTFT P99 = 46.78s`
   - **`H5 (#14642)`**（`M4c` HiCache + `abs=2, rel=1.5` + `DISABLE_CB=1` + EPLB-64）：**`85.35%` 命中**，`395/396` Strict OK，`TTFT P50 = 1.24s`（`P99 = 16.81s` 压平 `2.78×`），**`Goodput = 0.162 req/s`（`13.5×` vs H1）**
-  - **`H6 (#14670)`**（`H5` + **Native MTP-3** `steps=3, topk=1, draft=4`）：全部 409 条请求 20.96 min 跑完（`399/409` Strict OK、`0` 截断、`10` 空输出），**吞吐再涨 `+30.7%` 达 `152.43 tok/s`**、**`TPOT P50` 压至 `34.5 ms`（`-30.3%`）**、**`Goodput = 0.195 req/s`（`16.25×` vs H1）**、`84.80%` 命中。
-  - *口径注*：冻结工作负载 `agentx-32k-selected-5plays.jsonl` 仅含 **5 条多轮串行会话链（484 条父子依赖边，含单条 13,727-token 长尾回复）**，受 Amdahl 定律与关键路径单流延迟约束，回放期 Decode HBM 带宽均值仅 `8.0%`；因此 `152.43 tok/s` 已逼近 5-play DAG 的物理速度上限，该场景核心评估指标为 **TTFT（`14.69s → 1.24s`）、单流 TPOT（`49.5ms → 34.5ms`）与 SLA Goodput（`16.25×`）**。
-- **`4k/4k` 长推理输出实测（`H6 #14670`）**：`c=16 / 32 / 48` 全部 `100%` Strict OK（`32/32, 64/64, 48/48`），吞吐线性扩展 **`499.32 → 963.74 → 1,505.24 tok/s`**，单用户速率达 **`39.5 tok/s/user`（TPOT P50 稳在 `25.3 ms`）**，`MTP accept len` 达 **`3.887 – 3.924`**（`96.3%–97.5%` 接受率），`KVTransferError=0`、`Max Retracted=0`。
+  - **`H6 (#14670)`**（`H5` + **Native MTP-3** `steps=3, topk=1, draft=4`）：全部 409 条请求 20.96 min 跑完（`399/409` Strict OK、`0` 截断；**10 条边界失败已定位根因**：SGLang 在 MTP 下扣除 `num_reserved_tokens=4`，导致 `--context-length 32768` 拦截全部 `input+output ∈ {32765, 32766}` 请求，已通过 `PD_CONTEXT_LENGTH=33024` 与客户端 SSE 错误透传根治），**吞吐再涨 `+30.7%` 达 `152.43 tok/s`**、**`TPOT P50` 压至 `34.5 ms`（`-30.3%`）**、**`Goodput = 0.195 req/s`（`16.25×` vs H1，统一 `8s/50ms` 门槛）**、`84.80%` 命中。
+  - *口径与已知边界注*：
+    1. 冻结工作负载 `agentx-32k-selected-5plays.jsonl` 为**真实生产请求形状/DAG 回放**（非原始对话文本，仅含 5 条多轮串行会话链、484 条父子依赖边、单条 13,727-token 长尾回复），受 Amdahl 定律与关键路径单流延迟约束，Decode HBM 带宽均值仅 `8.0%`，核心指标为 **TTFT（`14.69s → 1.24s`）、单流 TPOT（`49.5ms → 34.5ms`）与 SLA Goodput（`16.25×`）**；
+    2. `H6 (#14670)` 的 `A5_4k4k`（`c=16/32/48`：`499.3 → 963.7 → 1,505.2 tok/s`，`TPOT P50=25.3ms`）实测 `spec_accept_length = 3.887–3.924`（`spec_accept_rate = 96.3%–97.5%`，公式 `accept_len = completion_tokens / verify_ct`、`accept_rate = accepted_drafts / proposed_drafts`）。事后抽检 `text_preview` 发现，随机无语义词表输入在 `ignore_eos=True` 下会诱发两词复读循环，抬高 MTP 接受率；已在 `run_2p2d_suite.py` 新增 `--corpus-mode realistic/dir` 多领域自然语言/代码/数学语料与 `--rate-spec` QPS 到达速率扫描，用于下一轮真实语料与 SLA 上限复测；
+    3. `Strict OK` 仅验证输出完整性（`output_tokens_actual >= expected - 1`），不等同于模型语义正确性；8 机消融曾采用 `2s/100ms` 门槛而 16 机采用 `8s/50ms` 门槛，两者 Goodput 倍数不可直接跨阈值横向比较（新版 `summarize_runs.py` 已统一固化 `2s/50ms` 与 `8s/50ms` 双列）。
 
 <details>
 <summary>点击展开其余 2 张专项技术图（AgentX 32K 生产路由 & Non-PD 对照 / L4 Decode NPU 硬件画像）</summary>
@@ -165,10 +167,12 @@ flowchart LR
     └── l3_ep_hotspot_profile.json                   # 38.4M 次路由 L3 75 层×256 专家热点统计
 ```
 
-### 运行回归单测与重新生成图表
+### 运行回归单测、生成合成 Trace 与重新生成图表
 
 ```bash
 python -m unittest discover -s tests -v
+# 脱离集群 NFS 生成可独立复现的合成 AgentX 32K DAG 轨迹：
+python scripts/bench/generate_synthetic_agentx.py --out workloads/synthetic-agentx-32k.jsonl --plays 5 --turns-per-play 80 --max-context 32764
 python scripts/analysis/plot_overnight_charts.py --docs-dir docs/figures
 python scripts/analysis/plot_ep_hotspot.py --docs-out docs/figures/fig6_ep_hotspot.png
 python scripts/analysis/plot_16n_fullstack_charts.py --docs-dir docs/figures
