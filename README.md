@@ -1,7 +1,7 @@
 # Ascend 910C · 256-Die MoE Disaggregated Serving Architecture & Full-Stack Optimization
 
-> **国产昇腾 910C（Ascend A3）16 机 256 卡超大规模 MoE PD 分离推理架构、底层系统攻关与全栈可观测平台**
-> 面向 **GLM-5.3 W8A8**（78 层 / 75 MoE 层 / 256 路由专家 / 原生 1 层 MTP）与 **AgentX 32K 多轮工作流**，从 4 机（64 Dies）演进至 **16 机（256 Dies）**，完整打通 **ACLGraph 静态图**、**MemFabric SDMA 零 OOM**、**64-Die Online EPLB 热重排**、**自研 `MLA TP-Dedup + HCCS Broadcast` HiCache**、**有界溢出前缀路由** 与 **Native MTP-3**，实现峰值 **`4,258.9 tok/s`**（`768/768` 零截断）与 32K Agent 工作流 **`16.25×` SLA Goodput** 跃升（对应上游 PR：[sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [#60808](https://github.com/sgl-project/sglang/pull/60808) · [#60873](https://github.com/sgl-project/sglang/pull/60873)）。
+> **国产昇腾 910C（Ascend A3，双 Die 封装）16 机 256-Die（128 卡）超大规模 MoE PD 分离推理架构、底层系统攻关与全栈可观测平台**
+> 面向 **GLM-5.3 W8A8**（750B / 78 层 / 75 MoE 层 / 256 路由专家 / 原生 1 层 MTP，比 DeepSeek-V3 61 层多 28% 串行层数）与 **AgentX 32K 多轮工作流**，从 4 机（64D）演进至 **16 机（256D / 128 卡）**，完整打通 **ACLGraph 静态图**、**MemFabric SDMA 零 OOM**、**64-Die Online EPLB 热重排**、**自研 `MLA TP-Dedup + HCCS Broadcast` HiCache**、**有界溢出前缀路由** 与 **Native MTP-3**，实现峰值 **`4,258.9 output tok/s`**（总吞吐 **`12,777–16,174 total tok/s` = `100–126 tok/s/910C卡`**，Decode 稳态峰值 **`~118 output tok/s/Decode卡`**，`768/768` 零截断）、`4k/4k` 长思考 **`39.5 tok/s/user`（`TPOT 25.3ms`）** 与 32K Agent 工作流 **`16.25×`（16 机）/ `52.7×`（8 机）SLA Goodput** 跃升（上游 PR：[sglang#60754](https://github.com/sgl-project/sglang/pull/60754) · [#60808](https://github.com/sgl-project/sglang/pull/60808) · [#60873](https://github.com/sgl-project/sglang/pull/60873)）。
 
 ---
 
@@ -69,9 +69,11 @@ flowchart LR
 ![16 机 EPLB-64 峰值冲顶与 12P4D vs 8P8D P:D 配比对比](docs/figures/fig7_16n_peak_and_pd_ratio.png)
 ![百卡级扩展性与吞吐-延迟帕累托前沿](docs/figures/fig1_scaling_pareto.png)
 
-- **等单副本负载（Weak Scaling）与 `c=768` 无报错登顶**：
-  - 早期 `H1 (#14300)` 在 `A3_2k1k c=256` 达到 `3,132.8 tok/s`（相对 8 机 `c=128` `1,486.2 tok/s` 达 **`2.11× = 105.4%` 超线性**，共享 8P 池将 TTFT P50 压低 `22.2%`），但 `c=384` 时因无缓坡建连打满队列并触发 Router 熔断器停在 `335/384`（`3,387.1 tok/s`）。
-  - 合入 **Online EPLB-64 + `ulimit -n 65536` + `bs<=96`** 后，`H4b (#14596)` 在 `A3_2k1k` 从 `c=384` 到 `c=768` 连续四档 **`100%` Strict OK**：`3,614.2 (c=384) → 4,016.5 (c=512) → 4,172.2 (c=640) → 4,258.88 tok/s (c=768)`，Decode `Max Retracted = 0`、`KVTransferError = 0`、`NPU Graph = 100%`、`A1_8k1k c=384` 达 `1,797.11 tok/s`。
+- **等单副本负载（Weak Scaling）、`ulimit -n=1024` 破案与 `c=768` 无报错登顶**：
+  - 早期 `H1 (#14300)` 在 `A3_2k1k c=256` 达到 `3,132.8 tok/s`（相对 8 机 `c=128` `1,486.2 tok/s` 达 **`2.11× = 105.4%` 超线性**，共享 8P 池将 TTFT P50 压低 `22.2%`），但 `c=384` 时触发 Router 熔断停在 `335/384`（`3,387.1 tok/s`）。
+  - 实测 `H4 (#14579)` 关熔断后，在 `A3_2k1k c=384` 与 `A1_8k1k c=384` 仍双双精准卡在 **`344/384`**（余下报 HTTP 502）：根因定位为单点 `sglang_router` 默认软限制 **`ulimit -n = 1024`**，PD 分离下每条在飞请求同时占用 **3 个 TCP socket**（Client→Router / Router→Prefill / Router→Decode），物理上限正好锁定在 **`1024 ÷ 3 ≈ 341`** 并发，导致 Decode 最高只喂到 `bs=57`。
+  - 提升至 **`ulimit -n 65536`** 并合入 **Online EPLB-64 + `bs<=96`** 后，`H4b (#14596)` 在 `A3_2k1k` 从 `c=384` 到 `c=768` 连续四档 **`100%` Strict OK**：`3,614.2 (c=384) → 4,016.5 (c=512) → 4,172.2 (c=640) → 4,258.88 output tok/s (c=768)`，Decode `Max Retracted = 0`、`KVTransferError = 0`、`NPU Graph = 100%`、`A1_8k1k c=384` 达 `1,797.11 output tok/s`。
+  - **910C 双 Die 单卡对齐口径**：910C 为双芯封装（1 卡 = 2 Dies，16 机 = 128 卡 = 256 Dies）。按业界常用 Total TPS（输入+输出）口径，`H4b` 在 `A3 c=768` 达 **`12,777 total tok/s`（`100 tok/s/910C卡`）**、在 `A1 c=384` 达 **`16,174 total tok/s`（`126 tok/s/910C卡`）**；按纯 Decode 稳态峰值（扣除 Batch Drain 首尾排空损耗，单 DP `bs=80–84` 达 `948–972 tok/s`），Decode 侧稳态达 **`~118 output tok/s/Decode卡`**（考虑到 GLM-5.3 为 78 层，等效 61 层 DeepSeek-V3 约 **`~151 tok/s/Decode卡`**，已贴近 910C Roofline 带宽上限）。
 - **16 机 P:D 配比边界实测（`12P+1×EP64 #14671` vs `8P+2×EP64 #14300/#14642`）**：
   - **Prefill-bound 区间（长输入 / 中低并发）`12P` 绝对占优**：`W_warmup c=128` 吞吐 `1,808.8 tok/s`、TTFT P50 从 `14.73s` 骤降至 **`4.56s`（3.23× 提速）**；`L1_16k1k c=32/64/128` 吞吐达到 **`480.1 (+44.5%) / 536.9 (+11.9%) / 692.6 (+22.2%) tok/s`**，TTFT P50 分别压降 `57.0% / 37.4% / 15.6%`；`A1_8k1k c=64` 达 **`904.1 tok/s`（`+16.3%`）**。
   - **Decode-bound 区间（高并发 `c>=128`）`2×EP64` 胜出**：当并发推至 `A1_8k1k c=128 / 256` 时，单 `EP64` Decode（64 Dies vs 128 Dies）KV 槽位打满至 `100.0%`（`Max Retracted = 1`），吞吐收窄至 `1,025.0 / 1,296.1 tok/s`（低于 `8P+2×EP64` 的 `1,264.6 / 1,654.5 tok/s`），为动态 P:D 池调度提供精确切换判据。
@@ -115,7 +117,8 @@ flowchart LR
   - **`H2 (#14301)`**（L1 Radix, `abs=64`）：`27.26%` 命中，`Goodput = 0.057 req/s`（`4.75×`），但默认 `abs=64` 致 `TTFT P99 = 46.78s`
   - **`H5 (#14642)`**（`M4c` HiCache + `abs=2, rel=1.5` + `DISABLE_CB=1` + EPLB-64）：**`85.35%` 命中**，`395/396` Strict OK，`TTFT P50 = 1.24s`（`P99 = 16.81s` 压平 `2.78×`），**`Goodput = 0.162 req/s`（`13.5×` vs H1）**
   - **`H6 (#14670)`**（`H5` + **Native MTP-3** `steps=3, topk=1, draft=4`）：全部 409 条请求 20.96 min 跑完（`399/409` Strict OK、`0` 截断、`10` 空输出），**吞吐再涨 `+30.7%` 达 `152.43 tok/s`**、**`TPOT P50` 压至 `34.5 ms`（`-30.3%`）**、**`Goodput = 0.195 req/s`（`16.25×` vs H1）**、`84.80%` 命中。
-- **`4k/4k` 长推理输出实测（`H6 #14670`）**：`c=16 / 32 / 48` 全部 `100%` Strict OK（`32/32, 64/64, 48/48`），吞吐线性扩展 **`499.32 → 963.74 → 1,505.24 tok/s`**，TPOT P50 稳在 **`25.3 ms`**，`MTP accept len` 达 **`3.887 – 3.924`**（`96.3%–97.5%` 接受率），`KVTransferError=0`、`Max Retracted=0`。
+  - *口径注*：冻结工作负载 `agentx-32k-selected-5plays.jsonl` 仅含 **5 条多轮串行会话链（484 条父子依赖边，含单条 13,727-token 长尾回复）**，受 Amdahl 定律与关键路径单流延迟约束，回放期 Decode HBM 带宽均值仅 `8.0%`；因此 `152.43 tok/s` 已逼近 5-play DAG 的物理速度上限，该场景核心评估指标为 **TTFT（`14.69s → 1.24s`）、单流 TPOT（`49.5ms → 34.5ms`）与 SLA Goodput（`16.25×`）**。
+- **`4k/4k` 长推理输出实测（`H6 #14670`）**：`c=16 / 32 / 48` 全部 `100%` Strict OK（`32/32, 64/64, 48/48`），吞吐线性扩展 **`499.32 → 963.74 → 1,505.24 tok/s`**，单用户速率达 **`39.5 tok/s/user`（TPOT P50 稳在 `25.3 ms`）**，`MTP accept len` 达 **`3.887 – 3.924`**（`96.3%–97.5%` 接受率），`KVTransferError=0`、`Max Retracted=0`。
 
 <details>
 <summary>点击展开其余 2 张专项技术图（AgentX 32K 生产路由 & Non-PD 对照 / L4 Decode NPU 硬件画像）</summary>
@@ -130,9 +133,10 @@ flowchart LR
 ## 3. 昇腾 910C 底层稳定性与可复现工程沉淀
 
 1. **上游 PR 与 SGLang NPU 补丁集（`patches/sglang/`）**：
-   - [`0001-fix-npu-eplb-zerocopy-chunk1.patch`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch)：`batch_chunk_size=1` + per-chunk `torch.npu.synchronize()` 消除 64-Die EPLB 死锁（[PR #60754](https://github.com/sgl-project/sglang/pull/60754)）
-   - [`0002-npu-eplb-tp-prewarm.patch`](patches/sglang/0002-npu-eplb-tp-prewarm.patch)：启动阶段 64-Die `tp_prewarm` 消除冷启动阻塞（[PR #60808](https://github.com/sgl-project/sglang/pull/60808)）
-   - [`0003-npu-hicache-mla-tp-dedup-broadcast.patch`](patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch)：Rank 0 锁页 Host KV + `attn_tp` HCCS 广播 + MTP 1 层 `PACKED` draft buffer 支持（[PR #60873](https://github.com/sgl-project/sglang/pull/60873)）
+   - **[PR #60754](https://github.com/sgl-project/sglang/pull/60754)**：EPLB 参数配置 fail-fast 校验（拦截 `eplb_rebalance_num_iterations < expert_distribution_recorder_buffer_size` 引发的静默崩溃）
+   - **[PR #60808](https://github.com/sgl-project/sglang/pull/60808)** · [`0001-fix-npu-eplb-zerocopy-chunk1.patch`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch)：`batch_chunk_size=1` + per-chunk `torch.npu.synchronize()` 消除 64-Die Ascend HCCL P2P 重排死锁
+   - [`0002-npu-eplb-tp-prewarm.patch`](patches/sglang/0002-npu-eplb-tp-prewarm.patch)：集群启动阶段 64-Die `tp_prewarm` 消除首次跨机通信阻塞
+   - **[PR #60873](https://github.com/sgl-project/sglang/pull/60873)** · [`0003-npu-hicache-mla-tp-dedup-broadcast.patch`](patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch)：Rank 0 独占锁页 Host KV + 复用 `attn_tp` HCCS 广播 + MTP 1 层 `PACKED` draft buffer 支持（已合入 L3 存储门禁与跨 rank 一致性单测）
 2. **MemFabric SDMA OOM（`207001`）与集群基础设施加固**：
    - 建立精确 HBM 账本与毒节点隔离（`--exclude=npu02`）；在 `launch_16n_pd.sbatch` 固化 `ulimit -n 65536` 与动态端口偏移 `PORT_OFF=$((SLURM_JOB_ID % 1000))`；在 `run_prefill_multi_node.py` / `run_decode_group_node.py` 修复 `HCCL_IF_BASE_PORT = 42000 + (job%20)*1000 + offset` 保证 20 个连续作业零端口冲突。
 3. **BPE 1:1 非重复语料校准与 Strict OK 验真**：
