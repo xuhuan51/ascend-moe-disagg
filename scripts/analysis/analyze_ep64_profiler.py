@@ -7,6 +7,8 @@ Produces:
   3. Quantitative Amdahl ceiling for EPLB (given routed MoE GroupedMatmul + Combine/SwiGLU fractions)
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import json
