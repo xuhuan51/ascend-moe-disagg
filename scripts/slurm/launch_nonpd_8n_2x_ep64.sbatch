@@ -116,7 +116,7 @@ echo "[$(date '+%F %T')] Launching Non-PD 8N 2xEP64 ($GROUP_NAME) G0=${G0_LIST} 
 
 srun --nodes=4 --ntasks=4 --ntasks-per-node=1 --cpus-per-task=128 --nodelist="$G0_LIST" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/nonpd0" PD_ROLE=nonpd PD_EP_SIZE="$DECODE_EP" DECODE_GROUP_RANK=0 \
-    DIST_INIT_ADDR="${G0_IP}:$((37000 + PORT_OFF))" \
+    DIST_INIT_ADDR="${G0_IP}:$((29000 + PORT_OFF))" \
     PD_MAX_TOTAL_TOKENS="${DECODE_MAX_TOTAL_TOKENS:-131072}" \
     PD_MAX_RUNNING_REQUESTS="${DECODE_MAX_RUNNING_REQUESTS:-128}" \
     LAUNCH_NONPD_ROUTER=1 NONPD_WORKER_URLS="${WORKER0_URL},${WORKER1_URL}" \
@@ -126,7 +126,7 @@ N0_PID=$!
 
 srun --nodes=4 --ntasks=4 --ntasks-per-node=1 --cpus-per-task=128 --nodelist="$G1_LIST" --gres=npu:8 --export=ALL \
     env RUN_DIR="$RUN/nonpd1" PD_ROLE=nonpd PD_EP_SIZE="$DECODE_EP" DECODE_GROUP_RANK=1 \
-    DIST_INIT_ADDR="${G1_IP}:$((37500 + PORT_OFF))" \
+    DIST_INIT_ADDR="${G1_IP}:$((30000 + PORT_OFF))" \
     PD_MAX_TOTAL_TOKENS="${DECODE_MAX_TOTAL_TOKENS:-131072}" \
     PD_MAX_RUNNING_REQUESTS="${DECODE_MAX_RUNNING_REQUESTS:-128}" \
     LAUNCH_NONPD_ROUTER=0 \
