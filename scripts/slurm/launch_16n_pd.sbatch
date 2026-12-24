@@ -79,7 +79,7 @@ export DECODE_IPS="$(IFS=,; echo "${D_MASTER_IPS[*]}")"
 export DC_IP="$D0_IP"
 
 PORT_OFF=$((SLURM_JOB_ID % 1000))
-export STORE_URL="tcp://${P1_IP}:$((36000 + PORT_OFF))"
+export STORE_URL="tcp://${P1_IP}:$((30000 + PORT_OFF))"
 export SERVICE_PORT=$((24000 + PORT_OFF))
 export BOOT_PORT=$((28000 + PORT_OFF))
 export ROUTER_PORT=$((31000 + PORT_OFF))
@@ -226,13 +226,10 @@ for ((idx = 1; idx < P_COUNT; idx++)); do
     STOP_DIRS+=("$RUN/p${pnum}")
 done
 
-# Decode groups 0..D_GROUP_COUNT-1
+# Decode groups 0..D_GROUP_COUNT-1 (keep dist_port below Linux ephemeral range 32768..60999)
+DIST_PORT_BASES=(25000 26000 27000 29000)
 for ((g = 0; g < D_GROUP_COUNT; g++)); do
-    if (( g == 0 )); then
-        dist_port=$((37000 + PORT_OFF))
-    else
-        dist_port=$((38000 + (g - 1) * 1000 + PORT_OFF))
-    fi
+    dist_port=$((DIST_PORT_BASES[g] + PORT_OFF))
     mip="${D_MASTER_IPS[$g]}"
     srun --nodes="$DECODE_NODES_PER_GROUP" --ntasks="$DECODE_NODES_PER_GROUP" --ntasks-per-node=1 --cpus-per-task=128 --nodelist="${D_GROUP_LISTS[$g]}" --gres=npu:8 --export=ALL \
         env RUN_DIR="$RUN/decode${g}" DECODE_GROUP_RANK="$g" DC_IP="$mip" DIST_INIT_ADDR="${mip}:${dist_port}" \
