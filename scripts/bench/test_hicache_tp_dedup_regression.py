@@ -58,23 +58,23 @@ class _FakeDevicePool:
         self.index_k_buffer = torch.zeros((layers, pages, page_size, 1, idx_dim), dtype=torch.bfloat16, device=device)
 
 
-class _FakePackedDraftDevicePool:
-    """Simulates 1-layer PACKED MTP draft KV pool (e.g. GLM-5.3 NextN)."""
-    def __init__(self, pages, page_size, total_dim, device):
+class _FakeDraftDevicePool:
+    """Simulates 1-layer MTP draft KV pool (e.g. GLM-5.3 NextN)."""
+    def __init__(self, pages, page_size, k_dim, v_dim, idx_dim, device):
         self.layer_num = 1
         self.size = (pages - 1) * page_size
         self.page_size = page_size
         self.store_dtype = torch.bfloat16
-        self.kv_lora_rank = total_dim
-        self.qk_rope_head_dim = 0
-        self.index_head_dim = 0
+        self.kv_lora_rank = k_dim
+        self.qk_rope_head_dim = v_dim
+        self.index_head_dim = idx_dim
         self.device = "npu"
         self.start_layer = 0
         self.end_layer = 1
         self.layer_shard_enabled = False
-        self.k_buffer = torch.zeros((1, pages, page_size, 1, total_dim), dtype=torch.bfloat16, device=device)
-        self.v_buffer = torch.zeros((1, pages, page_size, 1, 0), dtype=torch.bfloat16, device=device)
-        self.index_k_buffer = None
+        self.k_buffer = torch.zeros((1, pages, page_size, 1, k_dim), dtype=torch.bfloat16, device=device)
+        self.v_buffer = torch.zeros((1, pages, page_size, 1, v_dim), dtype=torch.bfloat16, device=device)
+        self.index_k_buffer = torch.zeros((1, pages, page_size, 1, idx_dim), dtype=torch.bfloat16, device=device)
 
 
 def _all_ranks_ok(flag: bool, device: str, pg) -> bool:
@@ -130,7 +130,7 @@ def main():
     k_dim, v_dim, idx_dim = 512, 64, 128
 
     dev_pool = _FakeDevicePool(layers, pool_pages, page_size, k_dim, v_dim, idx_dim, device)
-    draft_dev_pool = _FakePackedDraftDevicePool(pool_pages, page_size, k_dim + v_dim, device)
+    draft_dev_pool = _FakeDraftDevicePool(pool_pages, page_size, k_dim, v_dim, idx_dim, device)
 
     hbm_before = torch.npu.memory_allocated(local_rank)
     mem_before = read_proc_mem_kb()
@@ -143,22 +143,14 @@ def main():
         layout="page_first_kv_split",
         pin_memory=True,
         device="cpu",
-    )
-    draft_host_pool = MLATokenToKVPoolHost(
-        device_pool=draft_dev_pool,
-        host_to_device_ratio=1.0,
-        host_size=0,
-        page_size=page_size,
-        layout="page_first",
-        pin_memory=True,
-        device="cpu",
+        mtp_draft_device_pools=(draft_dev_pool,),
     )
 
-    assert host_pool._mla_tp_dedup is True, f"rank {rank}: main dedup not active"
-    assert draft_host_pool._mla_tp_dedup is True, f"rank {rank}: draft dedup not active"
+    assert host_pool._mla_tp_dedup is True, f"rank {rank}: dedup not active"
 
     main_host_bytes = host_pool.k_buffer.nbytes + host_pool.v_buffer.nbytes + host_pool.index_k_buffer.nbytes
-    draft_host_bytes = draft_host_pool.k_buffer.nbytes + draft_host_pool.v_buffer.nbytes
+    dk, dv, di = host_pool.draft_host_buffers[0]
+    draft_host_bytes = dk.nbytes + dv.nbytes + (di.nbytes if di is not None else 0)
     if rank == 0:
         assert main_host_bytes > 1_000_000_000, f"rank 0 main_host_bytes too small: {main_host_bytes}"
         assert draft_host_bytes > 1_000_000, f"rank 0 draft_host_bytes too small: {draft_host_bytes}"
@@ -193,13 +185,12 @@ def main():
     host_idx_full = _pages_to_token_indices(host_page_ids, page_size)
     dev_idx_full = _pages_to_token_indices(dev_page_ids, page_size)
     xf_main_full = [L2Transfer(host_pool=host_pool, device_pool=dev_pool, host_indices=host_idx_full, device_indices=dev_idx_full)]
-    xf_draft_full = [L2Transfer(host_pool=draft_host_pool, device_pool=draft_dev_pool, host_indices=host_idx_full, device_indices=dev_idx_full)]
+    total_layers = layers + 1
 
     torch.npu.synchronize()
     dist.barrier()
     t0 = time.monotonic()
     engine.submit_device_to_host(xf_main_full).finish_event.synchronize()
-    engine.submit_device_to_host(xf_draft_full).finish_event.synchronize()
     dist.barrier()
     d2h_ms = (time.monotonic() - t0) * 1000.0
 
@@ -215,15 +206,15 @@ def main():
     h_idx_half = _pages_to_token_indices(host_page_ids[:half], page_size)
     d_idx_half = _pages_to_token_indices(dev_page_ids[:half], page_size)
     xf_main_half = [L2Transfer(host_pool=host_pool, device_pool=dev_pool, host_indices=h_idx_half, device_indices=d_idx_half)]
-    xf_draft_half = [L2Transfer(host_pool=draft_host_pool, device_pool=draft_dev_pool, host_indices=h_idx_half, device_indices=d_idx_half)]
     dev_pool.k_buffer.fill_(-1.0)
     dev_pool.v_buffer.fill_(-1.0)
     dev_pool.index_k_buffer.fill_(-1.0)
     draft_dev_pool.k_buffer.fill_(-1.0)
+    draft_dev_pool.v_buffer.fill_(-1.0)
+    draft_dev_pool.index_k_buffer.fill_(-1.0)
     torch.npu.synchronize()
     dist.barrier()
-    engine.submit_host_to_device(xf_main_half, layer_num=layers).finish_event.synchronize()
-    engine.submit_host_to_device(xf_draft_half, layer_num=1).finish_event.synchronize()
+    engine.submit_host_to_device(xf_main_half, layer_num=total_layers).finish_event.synchronize()
     torch.npu.synchronize()
     half_ok = (
         torch.equal(dev_pool.k_buffer[:, dev_page_ids_npu[:half]], ref_k[:, :half])
@@ -240,11 +231,12 @@ def main():
     dev_pool.v_buffer.zero_()
     dev_pool.index_k_buffer.zero_()
     draft_dev_pool.k_buffer.zero_()
+    draft_dev_pool.v_buffer.zero_()
+    draft_dev_pool.index_k_buffer.zero_()
     torch.npu.synchronize()
     dist.barrier()
     t0 = time.monotonic()
-    engine.submit_host_to_device(xf_main_full, layer_num=layers).finish_event.synchronize()
-    engine.submit_host_to_device(xf_draft_full, layer_num=1).finish_event.synchronize()
+    engine.submit_host_to_device(xf_main_full, layer_num=total_layers).finish_event.synchronize()
     torch.npu.synchronize()
     dist.barrier()
     h2d_ms = (time.monotonic() - t0) * 1000.0
@@ -269,13 +261,13 @@ def main():
     torch.npu.synchronize()
     dist.barrier()
     engine.submit_device_to_host(xf_main_full).finish_event.synchronize()
-    engine.submit_device_to_host(xf_draft_full).finish_event.synchronize()
     dev_pool.k_buffer.zero_()
     dev_pool.v_buffer.zero_()
     dev_pool.index_k_buffer.zero_()
     draft_dev_pool.k_buffer.zero_()
-    engine.submit_host_to_device(xf_main_full, layer_num=layers).finish_event.synchronize()
-    engine.submit_host_to_device(xf_draft_full, layer_num=1).finish_event.synchronize()
+    draft_dev_pool.v_buffer.zero_()
+    draft_dev_pool.index_k_buffer.zero_()
+    engine.submit_host_to_device(xf_main_full, layer_num=total_layers).finish_event.synchronize()
     torch.npu.synchronize()
     evict_ok = (
         torch.equal(dev_pool.k_buffer[:, dev_page_ids_npu], ref_k2)
@@ -302,15 +294,15 @@ def main():
         dev_pool.v_buffer.zero_()
         dev_pool.index_k_buffer.zero_()
         draft_dev_pool.k_buffer.zero_()
+        draft_dev_pool.v_buffer.zero_()
+        draft_dev_pool.index_k_buffer.zero_()
         torch.npu.synchronize()
         dist.barrier()
         ts = time.monotonic()
-        c_h2d = engine.submit_host_to_device(xf_main_full, layer_num=layers)
-        c_draft = engine.submit_host_to_device(xf_draft_full, layer_num=1)
+        c_h2d = engine.submit_host_to_device(xf_main_full, layer_num=total_layers)
         for _ in range(8):
             dist.all_reduce(ar_buf, group=main_tp_pg)
         c_h2d.finish_event.synchronize()
-        c_draft.finish_event.synchronize()
         torch.npu.synchronize()
         dist.barrier()
         stress_h2d_ms.append((time.monotonic() - ts) * 1000.0)

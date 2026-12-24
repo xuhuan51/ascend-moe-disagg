@@ -76,6 +76,8 @@ for TP in 4 8 16; do
     --env "HOME=/tmp/ascend_cache" --env "XDG_CACHE_HOME=/tmp/ascend_cache" \
     --env "ASCEND_RT_VISIBLE_DEVICES=${VIS}" \
     --env "HCCL_BUFFSIZE=1536" --env "HCCL_WHITELIST_DISABLE=1" \
+    --env "SGLANG_ASCEND_HICACHE_MLA_TP_DEDUP=1" \
+    --env "SGLANG_ASCEND_HICACHE_MLA_BCAST_CHUNK_PAGES=16" \
     --env "SGLANG_NPU_HICACHE_MLA_TP_DEDUP=1" \
     --env "SGLANG_NPU_HICACHE_MLA_BCAST_CHUNK_PAGES=16" \
     --env "PYTORCH_NPU_ALLOC_CONF=expandable_segments:True" \
@@ -134,6 +136,8 @@ run_e2e_arm() {
     --env "HCCL_BUFFSIZE=1536" --env "DEEPEP_HCCL_BUFFSIZE=1024" \
     --env "HCCL_OP_EXPANSION_MODE=AIV" --env "HCCL_WHITELIST_DISABLE=1" \
     --env "ASCEND_USE_FIA=1" --env "SGLANG_NPU_USE_MULTI_STREAM=1" \
+    --env "SGLANG_ASCEND_HICACHE_MLA_TP_DEDUP=${DEDUP_ENV}" \
+    --env "SGLANG_ASCEND_HICACHE_MLA_BCAST_CHUNK_PAGES=16" \
     --env "SGLANG_NPU_HICACHE_MLA_TP_DEDUP=${DEDUP_ENV}" \
     --env "SGLANG_NPU_HICACHE_MLA_BCAST_CHUNK_PAGES=16" \
     --env "PYTORCH_NPU_ALLOC_CONF=expandable_segments:True" \
