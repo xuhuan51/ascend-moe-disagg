@@ -55,10 +55,10 @@ flowchart LR
 | **Stage 10** | **Prefill 并行 A/B（`#14620`）& 16 机 P:D 配比边界（`H7 #14671`）** | 实证保留 `TP16+EP16`（`DP2+TP8` 因 `2.00 GB` DeepEP OOM 退出）<br>`12P+1×EP64` 在 `16k/1k` 领先 `8P8D` **`+11.9%..+44.5%`** | 精准划定 **Prefill-bound (`12P4D`)** 与 **Decode-bound (`8P8D`)** 的生产拓扑切换阈值 |
 
 > **完整数据与自动化报告**：
-> - Day 1 全量 77 阶段明细与 4 张汇总表：**[results/overnight_summary_20261223.md](results/overnight_summary_20261223.md)**（[`.csv`](results/overnight_summary_20261223.csv) / [`.json`](results/overnight_summary_20261223.json)）
-> - Day 2 白天 EPLB-64 + HiCache 六路消融 + MTP-3：**[results/daytime_eplb_hicache_20261223.md](results/daytime_eplb_hicache_20261223.md)**（[`.json`](results/daytime_eplb_hicache_20261223.json)）
-> - Day 3 16 机最终全栈（`14596 / 14642 / 14670 / 14671`）：**[results/16n_fullstack_20261224.md](results/16n_fullstack_20261224.md)**（[`.csv`](results/16n_fullstack_20261224.csv) / [`.json`](results/16n_fullstack_20261224.json)）
-> - 1 机 Prefill A/B (`#14620`) & L3 专家热点原始统计 (`#14310`)：**[prefill_dp2_ab_14620.json](results/prefill_dp2_ab_14620.json)** · **[ep_hotspot_14310.json](results/ep_hotspot_14310.json)**
+> - Day 1 全量 77 阶段明细与 4 张汇总表：**[results/stage1_scaling_baseline.md](results/stage1_scaling_baseline.md)**（[`.csv`](results/stage1_scaling_baseline.csv) / [`.json`](results/stage1_scaling_baseline.json)）
+> - Day 2 白天 EPLB-64 + HiCache 六路消融 + MTP-3：**[results/stage2_eplb_hicache_mtp.md](results/stage2_eplb_hicache_mtp.md)**（[`.json`](results/stage2_eplb_hicache_mtp.json)）
+> - Day 3 16 机最终全栈（`14596 / 14642 / 14670 / 14671`）：**[results/stage3_256die_fullstack.md](results/stage3_256die_fullstack.md)**（[`.csv`](results/stage3_256die_fullstack.csv) / [`.json`](results/stage3_256die_fullstack.json)）
+> - 1 机 Prefill A/B (`#14620`) & L3 专家热点原始统计 (`#14310`)：**[prefill_parallelism_ab.json](results/prefill_parallelism_ab.json)** · **[l3_ep_hotspot_profile.json](results/l3_ep_hotspot_profile.json)**
 
 ---
 
@@ -140,14 +140,14 @@ flowchart LR
 2. **MemFabric SDMA OOM（`207001`）与集群基础设施加固**：
    - 建立精确 HBM 账本与毒节点隔离（`--exclude=npu02`）；在 `launch_16n_pd.sbatch` 固化 `ulimit -n 65536` 与动态端口偏移 `PORT_OFF=$((SLURM_JOB_ID % 1000))`；在 `run_prefill_multi_node.py` / `run_decode_group_node.py` 修复 `HCCL_IF_BASE_PORT = 42000 + (job%20)*1000 + offset` 保证 20 个连续作业零端口冲突。
 3. **BPE 1:1 非重复语料校准与 Strict OK 验真**：
-   - 基于 `/nfs/models/GLM-5.3-w8a8/tokenizer.json` 生成严格等 token 长度无重复词表，杜绝重复文本带来的假 MTP 接受率；所有阶段强制校核 `output_tokens_actual >= expected - 1` 与 `KVTransferError` / `retracted_reqs`。
+   - 基于 `/models/GLM-5.3-w8a8/tokenizer.json` 生成严格等 token 长度无重复词表，杜绝重复文本带来的假 MTP 接受率；所有阶段强制校核 `output_tokens_actual >= expected - 1` 与 `KVTransferError` / `retracted_reqs`。
 
 ---
 
 ## 4. 目录结构与本地测试验真
 
 ```text
-├── OVERNIGHT_PLAN_20261223.md                  # 百卡执行方案与验真护栏
+├── docs/BENCHMARK_PROTOCOL.md                  # 百卡执行方案与验真护栏
 ├── patches/sglang/                             # 3 项已验证上游 SGLang NPU 补丁
 ├── scripts/
 │   ├── slurm/                                  # 全拓扑 Slurm 编排 (含 16N / 1N Prefill A/B / L3 热点 / EPLB / HiCache)
@@ -155,14 +155,14 @@ flowchart LR
 │   ├── bench/                                  # BPE 1:1 校准压测套件 (A1 / A3 / A5 4k4k / L1 16k1k / AgentX 32K)
 │   ├── telemetry/                              # L3 专家热点探针、L4 NPU 5s 硬件遥测与算子 Trace
 │   └── analysis/                               # summarize_runs.py / plot_overnight_charts.py / plot_16n_fullstack_charts.py
-├── tests/test_overnight_scripts.py             # 全流程回归单测 (端口隔离 / ulimit / BPE 校准 / 汇总 / 图表渲染)
+├── tests/test_benchmark_suite.py             # 全流程回归单测 (端口隔离 / ulimit / BPE 校准 / 汇总 / 图表渲染)
 ├── docs/figures/                               # fig1..fig10 高清展示图
 └── results/
-    ├── overnight_summary_20261223.{md,csv,json}# Day 1 全量 77 阶段明细
-    ├── daytime_eplb_hicache_20261223.{md,json} # Day 2 EPLB-64 & HiCache M4c & MTP-3 消融
-    ├── 16n_fullstack_20261224.{md,csv,json}    # Day 3 16 机全栈 (14596 / 14642 / 14670 / 14671)
-    ├── prefill_dp2_ab_14620.json               # 1 机 Prefill TP16 vs DP2+TP8 裁决数据
-    └── ep_hotspot_14310.json                   # 38.4M 次路由 L3 75 层×256 专家热点统计
+    ├── stage1_scaling_baseline.{md,csv,json}# Day 1 全量 77 阶段明细
+    ├── stage2_eplb_hicache_mtp.{md,json} # Day 2 EPLB-64 & HiCache M4c & MTP-3 消融
+    ├── stage3_256die_fullstack.{md,csv,json}    # Day 3 16 机全栈 (14596 / 14642 / 14670 / 14671)
+    ├── prefill_parallelism_ab.json               # 1 机 Prefill TP16 vs DP2+TP8 裁决数据
+    └── l3_ep_hotspot_profile.json                   # 38.4M 次路由 L3 75 层×256 专家热点统计
 ```
 
 ### 运行回归单测与重新生成图表

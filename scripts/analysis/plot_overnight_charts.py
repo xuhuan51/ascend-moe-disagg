@@ -1,4 +1,4 @@
-"""Generate publication-grade benchmark charts from overnight_summary_20261223.json."""
+"""Generate publication-grade benchmark charts from stage1_scaling_baseline.json."""
 from __future__ import annotations
 
 import argparse
@@ -560,7 +560,7 @@ def emit_full_markdown_table(data: dict, out_path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--json", default="results/overnight_summary_20261223.json")
+    parser.add_argument("--json", default="results/stage1_scaling_baseline.json")
     parser.add_argument("--out-dir", default="results/figures")
     parser.add_argument("--obsidian-dir", default="")
     parser.add_argument("--docs-dir", default="")

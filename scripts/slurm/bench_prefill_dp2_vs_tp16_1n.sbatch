@@ -9,13 +9,13 @@
 #SBATCH --exclude=npu02
 #SBATCH --time=01:00:00
 #SBATCH --mem=500G
-#SBATCH --output=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/runs/launch_driver/prefill-dp2-ab-%j.log
+#SBATCH --output=runs/launch_driver/prefill-dp2-ab-%j.log
 
 set -uo pipefail
 ulimit -n 65536 2>/dev/null || true
 
-ROOT=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221
-TOOLS=/nfs2/ustc/aisim-qwen25-72b-9362-20261117/enroot/tools
+ROOT="${WORKDIR:-/workspace/ascend-moe-disagg}"
+TOOLS=${ENROOT_TOOLS:-/opt/enroot/tools}
 ENROOT_BIN="${TOOLS}/usr/bin/enroot"
 TS=$(date +%Y%m%dT%H%M)
 RUN="$ROOT/runs/${TS}_prefill_dp2_vs_tp16_1n_job${SLURM_JOB_ID}"
@@ -41,7 +41,7 @@ run_arm() {
   mkdir -p "$RUNTIME" "$ASC_CACHE" "$TRI_CACHE" "$ROOT_ASCEND" "$MEMFAB_LOG"
 
   local MOUNTS=(
-    --mount "/nfs/models/GLM-5.3-w8a8:/mnt:none:bind,ro,x-create=dir"
+    --mount "${MODEL_PATH:-/models/GLM-5.3-w8a8}:/mnt:none:bind,ro,x-create=dir"
     --mount "${ROOT}:/tmp/pd-study:none:bind,rw,x-create=dir"
     --mount "${ASC_CACHE}:/tmp/ascend_cache:none:bind,rw,x-create=dir"
     --mount "${TRI_CACHE}:/tmp/triton_cache:none:bind,rw,x-create=dir"
@@ -60,7 +60,7 @@ run_arm() {
   done
 
   PATH="${TOOLS}/usr/bin:${PATH}" \
-  ENROOT_DATA_PATH=/nfs2/ustc/q397-mindstudio/enroot/data \
+  ENROOT_DATA_PATH="${ENROOT_DATA_PATH:-/opt/enroot/data}" \
   ENROOT_CACHE_PATH="$RUNTIME" \
   ENROOT_CONFIG_PATH="$RUNTIME" \
   ENROOT_LIBRARY_PATH="${TOOLS}/usr/lib/enroot" \
@@ -91,7 +91,7 @@ run_arm() {
     --env "TRANSFORMERS_OFFLINE=1" \
     --env "HF_HUB_OFFLINE=1" \
     --env "PYTHONUNBUFFERED=1" \
-    q397-6181 /bin/bash -c "
+    ${SGLANG_CONTAINER:-sglang-ascend} /bin/bash -c "
       set -eo pipefail
       ulimit -n 65536 2>/dev/null || true
       export PATH=/usr/local/python3.11.15/bin:\$PATH

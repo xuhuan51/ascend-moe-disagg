@@ -22,8 +22,8 @@ for path in devices:
     with path.open("rb", buffering=0):
         pass
 devices += [Path(x) for x in ("/dev/davinci_manager", "/dev/devmm_svm", "/dev/hisi_hdc")]
-private = Path("/nfs2/ustc/q397-mindstudio/enroot")
-tools = Path("/nfs2/ustc/aisim-qwen25-72b-9362-20261117/enroot/tools")
+private = Path(env.get("ENROOT_BASE", "/opt/enroot"))
+tools = Path(env.get("ENROOT_TOOLS", "/opt/enroot/tools"))
 container = (private / "container").read_text().strip()
 node = env["SLURMD_NODENAME"]
 ip = socket.gethostbyname(node)
@@ -64,7 +64,7 @@ for name, dst in (("ascend", "/root/ascend"), ("memfabric", "/var/log/memfabric_
     src = node_dir / name
     src.mkdir()
     mount(src, dst, "rw")
-cache = "/tmp/glm53-ep32-cache-ustc"
+cache = env.get("NPU_COMPILE_CACHE", "/tmp/glm53-npu-cache")
 Path(cache).mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
     for name in ("ascend", "triton"):

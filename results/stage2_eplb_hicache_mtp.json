@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-23T23:18:00+08:00",
-  "scope": "Tsinghua Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Shot 1 Online Dynamic EPLB-64 (14382/14383/14405), Shot 2 AgentX 32K L2 HiCache 5-Way Ablation + MLA TP-Dedup HCCS Broadcast (14303/14353/14387/14418/14422/14438/14454), and Shot 3 M5 MLA TP-Dedup HiCache + Native MTP-3 (14490)",
+  "scope": "Ascend 910C (A3) GLM-5.3 W8A8 4P+1xEP64 Daytime Optimization Campaigns: Shot 1 Online Dynamic EPLB-64 (14382/14383/14405), Shot 2 AgentX 32K L2 HiCache 5-Way Ablation + MLA TP-Dedup HCCS Broadcast (14303/14353/14387/14418/14422/14438/14454), and Shot 3 M5 MLA TP-Dedup HiCache + Native MTP-3 (14490)",
   "upstream_prs": [
     {
       "pr": 60754,

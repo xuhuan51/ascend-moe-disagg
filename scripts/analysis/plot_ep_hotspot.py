@@ -33,7 +33,7 @@ def setup_style() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--json", default="results/ep_hotspot_14310.json", help="Extracted EP hotspot summary JSON")
+    parser.add_argument("--json", default="results/l3_ep_hotspot_profile.json", help="Extracted EP hotspot summary JSON")
     parser.add_argument("--out", default="results/figures/fig6_ep_hotspot.png")
     parser.add_argument("--obsidian-out", default="")
     parser.add_argument("--docs-out", default="")

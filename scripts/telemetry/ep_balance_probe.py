@@ -43,7 +43,7 @@ def send_req(router: str, text: str, max_tokens: int, rid: str) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--router", required=True)
-    parser.add_argument("--decode", required=True, help="Decode master endpoint e.g. http://10.218.4.39:24964")
+    parser.add_argument("--decode", required=True, help="Decode master endpoint e.g. http://192.0.2.39:24964")
     parser.add_argument("--workload", required=True, help="AgentX jsonl path")
     parser.add_argument("--num-requests", type=int, default=16)
     parser.add_argument("--concurrency", type=int, default=4)

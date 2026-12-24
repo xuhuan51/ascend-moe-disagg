@@ -1,9 +1,9 @@
 # 910C GLM-5.3 W8A8 百卡级 PD 分离与 AgentX 32K 夜间实验终版报告（2026-12-23）
 
 > **实验窗口**：2026-12-22 22:49 – 2026-12-23 06:07 CST（共 **11** 个完整归档运行 + **5** 个故障/止损现场保留）
-> **模型与镜像**：`/nfs/models/GLM-5.3-w8a8`（`GlmMoeDsaForCausalLM`，78 层，256 路由专家，`num_nextn_predict_layers=1`），Enroot 容器 `q397-6181`
+> **模型与镜像**：`/models/GLM-5.3-w8a8`（`GlmMoeDsaForCausalLM`，78 层，256 路由专家，`num_nextn_predict_layers=1`），Enroot 容器 `sglang-ascend`
 > **工作负载**：合成锚点（`A1_8k1k` 8K→1K / `A3_2k1k` 2K→1K）+ 冻结真实多轮 Agent 工作流 `workloads/agentx-32k-selected-5plays.jsonl`（409 请求、484 依赖边、`sha256=df0f38d36636f5f1b454bda9842fb79d7830519b7b6f7ef28a171b4753c37e91`）
-> **数据口径（Strict Demo Mode）**：本文所有数值均直接取自集群 `results/overnight_summary_20261223.{json,csv}`、原始 `requests_raw.jsonl` / `responses.jsonl`、`metrics_timeseries.jsonl`、`hardware_metrics_*.jsonl` 与引擎日志，零外推、零估算。
+> **数据口径（Strict Demo Mode）**：本文所有数值均直接取自集群 `results/stage1_scaling_baseline.{json,csv}`、原始 `requests_raw.jsonl` / `responses.jsonl`、`metrics_timeseries.jsonl`、`hardware_metrics_*.jsonl` 与引擎日志，零外推、零估算。
 
 ---
 
@@ -27,7 +27,7 @@
 
 | 修订项 | 涉及文件（本地 ↔ 集群） | 发现问题与根因 | 夜间落地修复与同步校验 |
 |---|---|---|---|
-| **Rev 1：夜间执行方案 v2** | `OVERNIGHT_PLAN_20261223.md` | 修订 `AssocGrpNodeLimit=16`、毒节点 `npu02`、分级 SLA 与 `AgentX` 策略 | 作为全局执行基线，全部落地 |
+| **Rev 1：夜间执行方案 v2** | `docs/BENCHMARK_PROTOCOL.md` | 修订 `AssocGrpNodeLimit=16`、毒节点 `npu02`、分级 SLA 与 `AgentX` 策略 | 作为全局执行基线，全部落地 |
 | **Rev 2：`4P+2×EP32` 启动脚本** | `scripts/slurm/launch_4p4d_2x_ep32.sbatch` | 最初未同步至集群，且静态端口有碰撞风险 | 补充 `#SBATCH --exclude=npu02`、动态 `PORT_OFF`、分号 `ANCHORS_SPEC`，同步后成功运行 `14296` |
 | **Rev 3 & 4：Multi-Prefill / Decode Group 包装器** | `scripts/gate/run_prefill_multi_node.py`、`run_decode_group_node.py`、`decode_group_role.py` | 旧公式 `12000+job%2000+...` 在 `14299` 与 `14297` 残留端口发生 `HCCL_IF_BASE_PORT` bind 冲突；缺少 `PD_ROLE=nonpd` | 重构为 `42000 + (job%20)*1000 + rank_offset` 20-Job 隔离带；在 `decode_group_role.py` 原生支持 `PD_ROLE=nonpd`（`--deepep-mode auto`）；核验 `sglang_router` 支持分角色策略 |
 | **Rev 5：压测驱动 `run_2p2d_suite.py`** | 本地 `scripts/bench/run_2p2d_suite.py` ↔ 集群 `scripts/run_2p2d_suite.py` | 原 `" hello" * in_tok` 导致假 MTP 高接受率；14294 暴露 `anchors_spec` 解包无校验；AgentX 长请求超时 `1800s` | 替换为基于 GLM-5.3 BPE 词表校准的 **1.000 tok/word 无重复语料**（按 `play_id` 保留多轮父子前缀树）；增加 `len==5` 校验、`--non-pd`、`600s` 超时 + `120s` 硬排空、`after` 指标异常保护；**本地/集群 SHA256 100% 一致** |
@@ -59,7 +59,7 @@
 
 ### 1.1 Stage 级性能与分级 SLA Goodput 汇总（核心代表档位全覆盖）
 
-> **Strict OK**：要求 `output_tokens_actual >= output_tokens_expected - 1`（排除 HTTP 200 中途截断）；**分级 SLA**：`A3_2k1k` 采用 `TTFT<=2s & TPOT<=50ms`（辅 `<=80ms`），`A1_8k1k` 与 `AgentX 32K` 采用 `TTFT<=8s & TPOT<=50ms`（辅 `<=80ms`）。完整 77 行逐并发数据见 `results/overnight_summary_20261223.csv`。
+> **Strict OK**：要求 `output_tokens_actual >= output_tokens_expected - 1`（排除 HTTP 200 中途截断）；**分级 SLA**：`A3_2k1k` 采用 `TTFT<=2s & TPOT<=50ms`（辅 `<=80ms`），`A1_8k1k` 与 `AgentX 32K` 采用 `TTFT<=8s & TPOT<=50ms`（辅 `<=80ms`）。完整 77 行逐并发数据见 `results/stage1_scaling_baseline.csv`。
 
 | Group (Topo / Job) | Stage | Strict OK (Trunc) | Out TPS | TPS/Die (Total) | TPS/Die (Decode) | TTFT P50 / P99 (s) | TPOT P50 / P99 (ms) | SLA Goodput (50ms / 80ms) | MTP Accept Len |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

@@ -1,15 +1,15 @@
 # 910C GLM-5.3 百卡级推理项目 — 夜间自动化实验执行方案（v2 修订版）
 
 > **适用日期**：2026-12-23（01:30 – 09:00 无人值守执行，共 7.5 小时）
-> **工作区**：`d:\antigravity\910c-moe` / 集群目录 `/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221`
-> **模型与镜像**：`/nfs/models/GLM-5.3-w8a8`（`GlmMoeDsaForCausalLM`，78 层 / 256 路由专家 / `num_nextn_predict_layers=1`），容器 `q397-6181`
+> **工作区**：仓库根目录 / 集群目录 `/workspace/ascend-moe-disagg`
+> **模型与镜像**：`/models/GLM-5.3-w8a8`（`GlmMoeDsaForCausalLM`，78 层 / 256 路由专家 / `num_nextn_predict_layers=1`），容器 `sglang-ascend`
 > **修订记录（v2）**：基于 2026-12-23 01:25 真机实测修正了集群硬约束（`AssocGrpNodeLimit=16` 与毒节点 `npu02`）、分级 SLA Goodput 口径、MTP Prefill 显存预算、Wave 并行排程（7.5h 可落地）、`2×EP32` 端口/KV 对齐以及 `H2` Radix Cache 聚焦真实多轮语料策略。
 
 ---
 
 ## 1. 项目主线与核心产出目标
 
-本项目依托清华 910C 集群（`ustc` 单账号并发上限 **16 节点 = 256 Dies**），围绕 **GLM-5.3 W8A8 + AgentX 32K 真实工作流** 产出 4 块可复现、可对外发布/汇报的硬核成果：
+本项目依托Ascend 910C 集群（`cluster-user` 单账号并发上限 **16 节点 = 256 Dies**），围绕 **GLM-5.3 W8A8 + AgentX 32K 真实工作流** 产出 4 块可复现、可对外发布/汇报的硬核成果：
 
 1. **真实满载性能与分级 SLA Goodput 曲线**：突破早期 `c=8` 限制，扫出 `c=1 → 256/384` 完整吞吐/延迟帕累托曲线与单 Die / 单卡 Goodput。按输入长度分级定义物理可达的 SLA 口径（避免 8K 输入用 2s 门槛导致全表归零）：
    - **`A3_2k1k`（2K→1K，测 Decode 极限吞吐）**：`TTFT ≤ 2s & TPOT ≤ 50ms`（辅助档 `≤ 80ms`）；
@@ -27,11 +27,11 @@
   - `npu01`：`drain` 不可用；
   - **`npu02`：异常毒节点**（NPU 0 启动即少 `4.00 GB` 可用显存，`56.75 GB` vs 正常 `60.74 GB`，已导致 Job `14293` OOM）——**所有 `sbatch` 必须统一加 `--exclude=npu02`**；
   - `npu[03-23]`：共 21 台干净可用节点。
-- **Slurm 配额上限**：`ustc` 账号存在 **`AssocGrpNodeLimit = 16`** 硬限额（同时运行的所有作业总节点数 ≤ 16）：
+- **Slurm 配额上限**：集群租户账号存在 **`AssocGrpNodeLimit = 16`** 硬限额（同时运行的所有作业总节点数 ≤ 16）：
   - 8 台作业最多**两两并行**（`8 + 8 = 16`）；
   - 16 台大集群作业必须等前面所有作业**完全退出（占用 = 0）**后才能启动，并优先申请物理连续节点。
 - **MTP Prefill 显存红线**：开启 MTP 后 Prefill 会额外加载 `GlmMoeDsaForCausalLMNextN`（`+1.11 GB`），必须使用 `PREFILL_MEM_FRACTION=0.86`、`PREFILL_MAX_TOTAL_TOKENS=24576`（留出 `~9.1 GB` 余量给 `npu_lightning_indexer` 与 SDMA，无 MTP 组保持 `0.90 / 40960`）。
-- **严禁干扰非 `ustc` 用户作业**，所有任务统一走 Slurm `--partition=npu` 正常提交排队。
+- **严禁干扰非 `cluster-user` 用户作业**，所有任务统一走 Slurm `--partition=npu` 正常提交排队。
 
 ---
 
@@ -67,7 +67,7 @@
 ---
 
 ### Wave 3（~04:00 – ~07:00，整占 16 台 = 256 Dies）
-> **前置条件**：Wave 2 两个作业全部结束（`ustc` 占用 = 0），使用 `--exclude=npu02` 整占 16 台物理尽量连续节点。
+> **前置条件**：Wave 2 两个作业全部结束（`cluster-user` 占用 = 0），使用 `--exclude=npu02` 整占 16 台物理尽量连续节点。
 
 - **拓扑选择**（按 Wave 1/2 的 P/D 瓶颈与 `BEST_D_UNIT` 自动择一）：
   - 若 `4P4D` 偏 Prefill 瓶颈或均衡（大概率）：选 **`8P + 8D`**（8 独立 P + `4×EP32` 或 `2×EP64`）；
@@ -79,7 +79,7 @@
   2. **`H2_16n_radix_cache_aware`（Agent 生产路由专项对照）**：
      - 路由：开启 **Prefill Radix Cache**（`PREFILL_ENABLE_RADIX_CACHE=1`，去掉 Prefill 侧 `--disable-radix-cache`，Decode 侧保持 `--disable-radix-cache` 确保 910C+DPA 稳定）+ Router 开启 **`cache_aware`**（若当前 `sglang_router` 支持分角色参数，设为 `--prefill-policy cache_aware --decode-policy power_of_two`；否则 `--policy cache_aware`）；
      - 压测：**仅跑 20 分钟 `AgentX 32K`（`max_workers=64`，加 `--skip-anchors`）**——不浪费 1 小时重跑无公共前缀的随机合成请求，直击多轮 Agent 前缀复用的 TTFT 与吞吐收益！
-- **工程注意**：Router 可绑定至专用轻载节点或末位 P 节点，确认 16 台节点 `/tmp/glm53-ep32-cache-ustc` 均可写复用。
+- **工程注意**：Router 可绑定至专用轻载节点或末位 P 节点，确认 16 台节点 `/tmp/glm53-npu-cache` 均可写复用。
 
 ---
 
@@ -111,7 +111,7 @@
 
 ## 5. 明早交付物要求（09:00 前生成）
 
-Agent 须在所有阶段结束（或到达 08:45 汇总时间点）后，自动生成 **`results/overnight_summary_20261223.md`**（含 CSV/JSON 原始汇总），包含以下 4 张核心表与简要结论：
+Agent 须在所有阶段结束（或到达 08:45 汇总时间点）后，自动生成 **`results/stage1_scaling_baseline.md`**（含 CSV/JSON 原始汇总），包含以下 4 张核心表与简要结论：
 
 1. **AWS 三层总览对比表**：各组（`C 2P2D` / `E 2P4D` / `F 4P4D` / `F+MTP3` / `F+MTP1` / `G 4P4D 2×EP32` / `H1 16机 RR` / `H2 16机 Radix+Cache-Aware` / `I 4机 Non-PD`）在 `A1_8k1k`、`A3_2k1k`、`AgentX 32K` 下的 **Strict OK、TTFT (P50/P99)、TPOT (P50/P99)、Output tok/s、单 Die 吞吐 (tok/s/Die)、分级 SLA Goodput**。
 2. **MTP 收益对照表**：`无 MTP` vs `steps=1` vs `steps=3` 在各并发度及 AgentX 真实语料下的 TPOT 降幅、吞吐拐点与 `avg_accept_length`。

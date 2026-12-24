@@ -1,6 +1,6 @@
 {
   "dataset_name": "agentx-32k-selected-5plays",
-  "nfs_path": "/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/workloads/agentx-32k-selected-5plays.jsonl",
+  "nfs_path": "/workspace/ascend-moe-disagg/workloads/agentx-32k-selected-5plays.jsonl",
   "lines": 410,
   "requests": 409,
   "dependency_edges": 484,

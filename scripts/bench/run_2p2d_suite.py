@@ -19,7 +19,7 @@ from pathlib import Path
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-# Calibrated against /nfs/models/GLM-5.3-w8a8/tokenizer.json (BPE):
+# Calibrated against /models/GLM-5.3-w8a8/tokenizer.json (BPE):
 # - Every entry in CALIBRATED_STARTERS is 1 token without a leading space.
 # - Every entry in CALIBRATED_WORDS is 1 token with a single leading space (' ' + word).
 # Thus " ".join([starter] + words) has exact token length == len(words) + 1 (excluding optional BOS).

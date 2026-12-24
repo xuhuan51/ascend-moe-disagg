@@ -701,10 +701,10 @@ def plot_fig10_daytime_ablation(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fullstack-json", default="results/16n_fullstack_20261224.json")
-    parser.add_argument("--overnight-json", default="results/overnight_summary_20261223.json")
-    parser.add_argument("--daytime-json", default="results/daytime_eplb_hicache_20261223.json")
-    parser.add_argument("--prefill-ab-json", default="results/prefill_dp2_ab_14620.json")
+    parser.add_argument("--fullstack-json", default="results/stage3_256die_fullstack.json")
+    parser.add_argument("--overnight-json", default="results/stage1_scaling_baseline.json")
+    parser.add_argument("--daytime-json", default="results/stage2_eplb_hicache_mtp.json")
+    parser.add_argument("--prefill-ab-json", default="results/prefill_parallelism_ab.json")
     parser.add_argument("--out-dir", default="results/figures")
     parser.add_argument("--docs-dir", default="docs/figures")
     parser.add_argument("--obsidian-dir", default="")

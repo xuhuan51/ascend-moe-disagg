@@ -9,7 +9,7 @@
 #SBATCH --exclude=npu02
 #SBATCH --time=06:00:00
 #SBATCH --mem=850G
-#SBATCH --output=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221/runs/launch_driver/bench-%j.log
+#SBATCH --output=runs/launch_driver/bench-%j.log
 
 set -uo pipefail
 
@@ -19,7 +19,7 @@ DECODE_DP="${DECODE_DP:-2}"
 DECODE_EP="${DECODE_EP:-32}"
 DECODE_TP="${DECODE_TP:-32}"
 
-ROOT=/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221
+ROOT="${WORKDIR:-/workspace/ascend-moe-disagg}"
 TS=$(date +%Y%m%dT%H%M)
 RUN="$ROOT/runs/${TS}_${GROUP_NAME}_job${SLURM_JOB_ID}"
 
@@ -42,7 +42,7 @@ D0_IP=$(resolve_ip "$D0_NODE")
 D1_IP=$(resolve_ip "$D1_NODE")
 
 export WORK="$ROOT"
-export MODEL=/nfs/models/GLM-5.3-w8a8
+export MODEL="${MODEL_PATH:-/models/GLM-5.3-w8a8}"
 export P1_IP="$P1_IP"
 export PF_IP="$P1_IP"
 export P2_IP="$P2_IP"

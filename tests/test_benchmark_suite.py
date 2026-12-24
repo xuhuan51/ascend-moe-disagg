@@ -1020,9 +1020,9 @@ class TestSbatchAndGatePortInvariants(unittest.TestCase):
             "bench_prefill_dp2_vs_tp16_1n.sbatch must set ulimit -n 65536",
         )
         self.assertIn(
-            "ENROOT_DATA_PATH=/nfs2/ustc/q397-mindstudio/enroot/data",
+            "ENROOT_DATA_PATH=",
             txt,
-            "bench_prefill_dp2_vs_tp16_1n.sbatch must set ENROOT_DATA_PATH=/nfs2/ustc/q397-mindstudio/enroot/data",
+            "bench_prefill_dp2_vs_tp16_1n.sbatch must set ENROOT_DATA_PATH",
         )
         self.assertIsNotNone(
             re.search(r"(?m)^\s*PORT=\$\(\(25000\s*\+\s*SLURM_JOB_ID\s*%\s*1000\)\)", txt),
@@ -1048,10 +1048,10 @@ class TestFullstackCharts(unittest.TestCase):
             cmd = [
                 sys.executable,
                 str(script_path),
-                "--fullstack-json", str(REPO_ROOT / "results" / "16n_fullstack_20261224.json"),
-                "--overnight-json", str(REPO_ROOT / "results" / "overnight_summary_20261223.json"),
-                "--daytime-json", str(REPO_ROOT / "results" / "daytime_eplb_hicache_20261223.json"),
-                "--prefill-ab-json", str(REPO_ROOT / "results" / "prefill_dp2_ab_14620.json"),
+                "--fullstack-json", str(REPO_ROOT / "results" / "stage3_256die_fullstack.json"),
+                "--overnight-json", str(REPO_ROOT / "results" / "stage1_scaling_baseline.json"),
+                "--daytime-json", str(REPO_ROOT / "results" / "stage2_eplb_hicache_mtp.json"),
+                "--prefill-ab-json", str(REPO_ROOT / "results" / "prefill_parallelism_ab.json"),
                 "--out-dir", str(out_dir),
                 "--docs-dir", str(docs_dir),
                 "--obsidian-dir", str(obs_dir),

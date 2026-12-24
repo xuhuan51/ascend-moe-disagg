@@ -3,8 +3,9 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-SOURCE = Path('/nfs2/ustc/q397-mindstudio/aisimulate-397b-bf16-20261124/agentx-32k-full393.jsonl')
-ROOT = Path('/nfs2/ustc/experiments/glm53-2p2d-ep32-dpa-agentx-20261221')
+import os
+SOURCE = Path(os.environ.get('AGENTX_RAW_TRACE', '/workspace/workloads/agentx-32k-full393.jsonl'))
+ROOT = Path('/workspace/ascend-moe-disagg')
 SELECTED_ORDINALS = (13, 32, 84, 116, 287)
 EXPECTED_SOURCE_SHA256 = '1e7f616fe32808edc3a05db18694b92fdaab735fcdfd4857757ecffebf5a04f8'
 SUBSET = ROOT / 'workloads' / 'agentx-32k-selected-5plays.jsonl'
