@@ -154,6 +154,7 @@ def run_window(
     out_tok: int,
     concurrency: int,
     num_steps: int,
+    activities: list[str],
     profiler_dir: Path,
     container_profiler_root: str,
     expected_dies: int,
@@ -196,7 +197,7 @@ def run_window(
                 decode_url.rstrip("/") + "/start_profile",
                 {
                     "num_steps": num_steps,
-                    "activities": ["CPU", "GPU"],
+                    "activities": activities,
                     "output_dir": win_container_dir,
                 },
                 timeout=60.0,
@@ -209,7 +210,7 @@ def run_window(
             try:
                 res = post_json(
                     decode_url.rstrip("/") + "/start_profile",
-                    {"num_steps": num_steps, "activities": ["CPU", "GPU"]},
+                    {"num_steps": num_steps, "activities": activities},
                     timeout=60.0,
                 )
                 prof_meta["start_profile_resp"] = res
@@ -281,7 +282,8 @@ def main() -> int:
     parser.add_argument("--profiler-dir", required=True, help="Host path to decode/profiler")
     parser.add_argument("--container-profiler-dir", required=True, help="Container path matching SGLANG_TORCH_PROFILER_DIR")
     parser.add_argument("--windows", default="c64_bs16:1024:160:64;c256_bs64:512:256:256")
-    parser.add_argument("--num-steps", type=int, default=6)
+    parser.add_argument("--num-steps", type=int, default=4)
+    parser.add_argument("--activities", default="GPU", help="Comma-separated activities, e.g. GPU or CPU,GPU")
     parser.add_argument("--expected-dies", type=int, default=64)
     parser.add_argument("--eplb-warmup-reqs", type=int, default=0, help="If >0, run warmup batch to trigger EPLB rebalance first")
     parser.add_argument("--eplb-warmup-tokens", type=int, default=384)
@@ -310,6 +312,7 @@ def main() -> int:
         report["eplb_warmup"] = run_eplb_warmup(args.router, args.eplb_warmup_reqs, 512, args.eplb_warmup_tokens)
         time.sleep(10.0)  # let any async rebalance settle cleanly
 
+    activities = [a.strip() for a in args.activities.split(",") if a.strip()] or ["GPU"]
     for raw_item in args.windows.replace(";", ",").split(","):
         item = raw_item.strip()
         if not item:
@@ -327,6 +330,7 @@ def main() -> int:
                 ot,
                 cc,
                 args.num_steps,
+                activities,
                 profiler_dir,
                 args.container_profiler_dir,
                 args.expected_dies,

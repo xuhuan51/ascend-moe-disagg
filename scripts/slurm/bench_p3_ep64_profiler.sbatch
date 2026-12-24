@@ -104,8 +104,9 @@ export DP_SIZE="$DECODE_DP"
 export DPA="$DPA_FLAG"
 export DIST_INIT_ADDR="${D0_IP}:$((29000 + PORT_OFF))"
 
-P3_WINDOWS="${P3_WINDOWS:-c64_bs16:1024:160:64;c256_bs64:512:256:256}"
-P3_NUM_STEPS="${P3_NUM_STEPS:-6}"
+P3_WINDOWS="${P3_WINDOWS:-c256_bs64:512:256:256}"
+P3_NUM_STEPS="${P3_NUM_STEPS:-4}"
+P3_ACTIVITIES="${P3_ACTIVITIES:-GPU}"
 P3_EPLB_WARMUP_REQS="${P3_EPLB_WARMUP_REQS:-0}"
 P3_EPLB_WARMUP_TOKENS="${P3_EPLB_WARMUP_TOKENS:-384}"
 
@@ -195,13 +196,26 @@ echo "[$(date '+%F %T')] Running P3 steady-state EP64 profiler probe ($P3_WINDOW
     --container-profiler-dir "$CONTAINER_PROF" \
     --windows "$P3_WINDOWS" \
     --num-steps "$P3_NUM_STEPS" \
+    --activities "$P3_ACTIVITIES" \
     --expected-dies 64 \
     --eplb-warmup-reqs "$P3_EPLB_WARMUP_REQS" \
     --eplb-warmup-tokens "$P3_EPLB_WARMUP_TOKENS" \
     --out "$RUN/bench/p3_probe_meta.json" \
     > "$RUN/bench/p3_probe.log" 2>&1
 RC=$?
-echo "[$(date '+%F %T')] Probe finished with rc=$RC; running operator-level analyzer..."
+echo "[$(date '+%F %T')] Probe finished with rc=$RC; stopping workers and running offline msprof export if needed..."
+touch "$RUN/p1/stop" "$RUN/p2/stop" "$RUN/p3/stop" "$RUN/p4/stop" "$RUN/decode/stop" "$RUN/control/stop-all"
+sleep 5
+
+MSPROF_BIN="/usr/local/Ascend/cann-9.0.0/tools/profiler/bin/msprof"
+if [[ -x "$MSPROF_BIN" ]]; then
+    source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || source /usr/local/Ascend/cann-9.0.0/set_env.sh 2>/dev/null || true
+    find "$RUN/decode/profiler" -maxdepth 4 -type d -name "PROF_*" | while read -r pdir; do
+        if ! compgen -G "$pdir/mindstudio_profiler_output/op_statistic_*.csv" >/dev/null 2>&1; then
+            echo "$pdir"
+        fi
+    done | xargs -r -P 16 -I{} "$MSPROF_BIN" --export=on --output="{}" >> "$RUN/bench/msprof_export.log" 2>&1 || true
+fi
 
 ANALYZE_ARGS=()
 IFS=';' read -ra WIN_ARR <<< "$P3_WINDOWS"
