@@ -1052,15 +1052,22 @@ def main():
                 if not item:
                     continue
                 parts = item.split(":")
-                if len(parts) not in (5, 6):
+                if len(parts) not in (5, 6, 7):
                     raise ValueError(
                         f"Invalid rate item {item!r} in --rate-spec={args.rate_spec!r}; "
-                        "expected name:in_tok:out_tok:qps:num_reqs[:max_conc]"
+                        "expected name:in_tok:out_tok:qps:num_reqs[:max_conc|poisson|constant]"
                     )
                 nm, it, ot, qps_s, nr = parts[:5]
-                mc = int(parts[5]) if len(parts) == 6 else 0
-                rates.append((nm.strip(), int(it), int(ot), float(qps_s), int(nr), mc))
-            for name, in_tok, out_tok, qps_val, nreq, mc in rates:
+                mc = 0
+                pat = args.arrival_pattern
+                for extra in parts[5:]:
+                    ex_s = extra.strip().lower()
+                    if ex_s in ("poisson", "constant"):
+                        pat = ex_s
+                    elif ex_s:
+                        mc = int(ex_s)
+                rates.append((nm.strip(), int(it), int(ot), float(qps_s), int(nr), mc, pat))
+            for name, in_tok, out_tok, qps_val, nreq, mc, pat in rates:
                 all_summaries["stages"].append(
                     run_rate_sweep_point(
                         args.router,
@@ -1070,7 +1077,7 @@ def main():
                         qps_val,
                         nreq,
                         out_dir,
-                        arrival_pattern=args.arrival_pattern,
+                        arrival_pattern=pat,
                         arrival_seed=args.arrival_seed,
                         max_concurrency=mc,
                         corpus_mode=args.corpus_mode,
