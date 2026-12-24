@@ -16,6 +16,7 @@ port = os.environ['SERVICE_PORT']
 endpoint = f'http://{host}:{port}'
 opener = build_opener(ProxyHandler({}))
 child = None
+router_child = None
 
 
 def write_json(name, value):
@@ -194,6 +195,37 @@ try:
             'dp_size': int(os.environ['DP_SIZE']),
             'ep_size': int(os.environ['PD_EP_SIZE']),
         })
+        if is_nonpd and os.environ.get('LAUNCH_NONPD_ROUTER', '0') == '1':
+            worker_urls = [u.strip() for u in os.environ.get('NONPD_WORKER_URLS', '').split(',') if u.strip()]
+            if not worker_urls:
+                worker_urls = [endpoint]
+            for wurl in worker_urls:
+                wait_for(
+                    lambda u=wurl: json.loads(get(u + '/model_info')).get('served_model_name') == 'glm53-ep32-gate',
+                    f'nonpd worker {wurl}',
+                    7200,
+                )
+            router_port = os.environ['ROUTER_PORT']
+            router_url = f'http://{host}:{router_port}'
+            router_cmd = [
+                sys.executable, '-m', 'sglang_router.launch_router',
+                '--worker-urls', *worker_urls,
+                '--host', host,
+                '--port', router_port,
+                '--model-path', '/mnt',
+                '--policy', os.environ.get('NONPD_ROUTER_POLICY', 'round_robin'),
+                '--prometheus-port', os.environ.get('NONPD_PROMETHEUS_PORT', '32966'),
+            ]
+            if os.environ.get('P2_ROUTER_DISABLE_CB', '0') == '1':
+                router_cmd.append('--disable-circuit-breaker')
+            with (logs / 'router-nonpd.log').open('w') as rlog:
+                router_child = subprocess.Popen(router_cmd, stdout=rlog, stderr=subprocess.STDOUT, start_new_session=True)
+            wait_for(
+                lambda: len([w for w in json.loads(get(router_url + '/workers')).get('workers', []) if w.get('is_healthy')]) == len(worker_urls),
+                'nonpd router workers',
+                300,
+            )
+            (run / 'router-ready').touch()
         (run / 'gate-ready').touch()
     else:
         (run / f'{pd_role}-node{rank}-host.txt').write_text(os.uname().nodename)
@@ -208,10 +240,11 @@ except BaseException as error:
     (run / 'failed').touch()
     raise
 finally:
-    if child is not None and child.poll() is None:
-        try:
-            os.killpg(child.pid, signal.SIGTERM)
-            child.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
+    for proc in (router_child, child):
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()

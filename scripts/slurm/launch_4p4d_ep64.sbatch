@@ -79,7 +79,6 @@ export PD_DECODE_TP="$DECODE_TP"
 export PD_DECODE_DP="$DECODE_DP"
 export PD_DECODE_MOE_DP=1
 export PD_DPA="$DPA_FLAG"
-export PD_CONTEXT_LENGTH=32768
 export PD_SKIP_GATE_SMOKE=1
 export PD_BOOTSTRAP_TIMEOUT=1800
 export PD_WAITING_TIMEOUT=1800
@@ -88,10 +87,13 @@ export SPEC_NUM_STEPS="${SPEC_NUM_STEPS:-}"
 export SPEC_EAGLE_TOPK="${SPEC_EAGLE_TOPK:-}"
 export SPEC_NUM_DRAFT_TOKENS="${SPEC_NUM_DRAFT_TOKENS:-}"
 if [[ -n "$SPEC_ALGO" ]]; then
-    # MTP NextN adds ~1.11 GB weights + draft KV on Prefill; reserve extra HBM headroom for indexer & SDMA
+    # MTP NextN reserves speculative_num_draft_tokens inside context_len (+256 headroom prevents 32K boundary rejects)
+    # and adds ~1.11 GB weights + draft KV on Prefill; reserve extra HBM headroom for indexer & SDMA
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-33024}"
     export PD_MAX_TOTAL_TOKENS="${PREFILL_MAX_TOTAL_TOKENS:-24576}"
     export PREFILL_MEM_FRACTION="${PREFILL_MEM_FRACTION:-0.86}"
 else
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-32768}"
     export PD_MAX_TOTAL_TOKENS="${PREFILL_MAX_TOTAL_TOKENS:-40960}"
     export PREFILL_MEM_FRACTION="${PREFILL_MEM_FRACTION:-0.90}"
 fi
@@ -273,7 +275,7 @@ if [[ "${RECORD_EP_HOTSPOT:-0}" == "1" ]]; then
     echo "[$(date '+%F %T')] Starting L3 EP expert distribution recorder on Decode master..."
     curl -sS -X POST "http://${D0_IP}:${SERVICE_PORT}/start_expert_distribution_record" -H "Content-Type: application/json" -d '{}' > "$RUN/bench/ep_record_start.json" 2>&1 || true
 fi
-/usr/bin/python3 "$ROOT/scripts/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
+/usr/bin/python3 "$ROOT/scripts/bench/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
 RC=$?
 if [[ "${RECORD_EP_HOTSPOT:-0}" == "1" ]]; then
     echo "[$(date '+%F %T')] Dumping and stopping L3 EP expert distribution recorder..."

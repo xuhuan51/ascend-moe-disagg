@@ -86,6 +86,146 @@ def _render_word_indices(indices: array.array) -> str:
     return " ".join(CALIBRATED_WORDS[i] for i in indices)
 
 
+REALISTIC_PASSAGES = (
+    (
+        "In disaggregated large language model serving, separating prefill and decode pools prevents compute-bound "
+        "prompt ingestion from stalling memory-bandwidth-bound token generation. When deploying a sparse Mixture-of-Experts "
+        "architecture across multi-node accelerators, experts are sharded across ranks while attention layers can use data "
+        "parallelism to scale batch capacity. Effective KV cache transfer over high-bandwidth interconnects requires strict "
+        "HBM headroom budgeting so dynamic communication buffers never collide with static KV pools."
+    ),
+    (
+        "Consider a ring-based distributed consensus protocol with bounded clock drift and asynchronous message delivery. "
+        "Each replica maintains a monotonically increasing epoch counter, a replicated write-ahead log, and a watermark "
+        "tracking committed entries. To minimize tail latency under bursty workloads, leaders batch append requests while "
+        "enforcing backpressure whenever in-flight replication queues exceed the configured memory limit."
+    ),
+    (
+        "def merge_k_sorted_streams(streams):\n"
+        "    import heapq\n"
+        "    heap = []\n"
+        "    for idx, iterator in enumerate(streams):\n"
+        "        first = next(iterator, None)\n"
+        "        if first is not None:\n"
+        "            heapq.heappush(heap, (first, idx, iterator))\n"
+        "    while heap:\n"
+        "        val, idx, iterator = heapq.heappop(heap)\n"
+        "        yield val\n"
+        "        nxt = next(iterator, None)\n"
+        "        if nxt is not None:\n"
+        "            heapq.heappush(heap, (nxt, idx, iterator))\n"
+    ),
+    (
+        "In numerical linear algebra, preconditioned conjugate gradient accelerates convergence for symmetric positive "
+        "definite sparse systems by clustering eigenvalues around unity. Given matrix A, right-hand side b, and incomplete "
+        "Cholesky preconditioner M, each iteration performs one sparse matrix-vector product, two inner products, and one "
+        "triangular solve. Rounding errors can erode orthogonality of search directions, motivating periodic residual refresh."
+    ),
+    (
+        "Modern operating systems combine slab allocators with NUMA-aware page placement to reduce cross-socket memory "
+        "traffic. When accelerator runtimes pin host memory for direct DMA transfers, duplicate pinned allocations across "
+        "tensor-parallel ranks can exhaust host page tables and trigger severe OS reclaim stalls. Deduplicating shared host "
+        "buffers onto rank zero and broadcasting over intra-node interconnects eliminates PCIe contention and stabilizes latency."
+    ),
+    (
+        "Speculative decoding pairs a lightweight draft head with periodic parallel verification by the target model. "
+        "Its end-to-end speedup depends on the mean acceptance length, the ratio between draft overhead and target forward "
+        "time, and the active decode batch size. Under high concurrency where the target model transitions from memory-bound "
+        "to compute-bound, extra verification tokens increase arithmetic cost and can shift the crossover point."
+    ),
+    (
+        "In compiler optimization, loop tiling partitions multidimensional iteration spaces into cache-resident blocks "
+        "so inner-loop operands remain in on-chip SRAM. Combined with double buffering, asynchronous DMA loads for tile k+1 "
+        "overlap with matrix multiply-accumulate instructions on tile k, hiding external HBM latency and pushing utilization "
+        "closer to hardware roofline limits."
+    ),
+    (
+        "Distributed observability pipelines separate fast control-plane counters from detailed offline trace capture. "
+        "Request-level logs record time to first token, inter-token latency, completion counts, and finish reasons, while "
+        "five-second hardware telemetry tracks compute utilization, memory bandwidth, and KV cache occupancy so capacity "
+        "bottlenecks can be localized without perturbing steady-state serving."
+    ),
+)
+
+REALISTIC_PROMPTS = (
+    "Analyze the architectural bottlenecks in the context above and write a detailed, step-by-step engineering design covering trade-offs, failure modes, and verification metrics:\n",
+    "Based on the technical notes above, explain the underlying algorithmic principles, derive complexity bounds, and provide a clean Python implementation with edge-case handling:\n",
+    "Synthesize the system mechanisms described above into a structured troubleshooting guide with root-cause hypotheses, diagnostic commands, and quantitative acceptance criteria:\n",
+    "Compare alternative designs implied by the material above, evaluate memory versus latency trade-offs under varying batch sizes, and recommend a concrete production configuration:\n",
+)
+
+
+def load_corpus_dir_passages(corpus_dir: str, max_passages: int = 512) -> list:
+    if not corpus_dir:
+        return []
+    root = Path(corpus_dir)
+    if not root.exists():
+        return []
+    passages = []
+    files = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".txt", ".md", ".csv", ".jsonl"})
+    for fp in files:
+        if len(passages) >= max_passages:
+            break
+        try:
+            text = fp.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        if fp.suffix.lower() == ".jsonl":
+            for line in text.splitlines():
+                if len(passages) >= max_passages:
+                    break
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(obj, dict):
+                    cand = obj.get("text") or obj.get("prompt") or obj.get("question") or ""
+                    if isinstance(cand, str) and len(cand.split()) >= 20:
+                        passages.append(cand.strip())
+        else:
+            for block in text.split("\n\n"):
+                if len(passages) >= max_passages:
+                    break
+                blk = " ".join(block.split())
+                if len(blk.split()) >= 20:
+                    passages.append(blk)
+    return passages
+
+
+def build_realistic_prompt(target_tokens: int, seed_idx: int, stage_name: str = "anchor", extra_passages=None) -> str:
+    n = max(1, int(target_tokens))
+    rng = random.Random(_seed_int(f"realistic:{stage_name}:{n}:{seed_idx}"))
+    pool = list(extra_passages) if extra_passages else list(REALISTIC_PASSAGES)
+    if not pool:
+        pool = list(REALISTIC_PASSAGES)
+    # Approximate ~1.3 BPE tokens per whitespace word for rich English/code prose
+    target_words = max(8, int(round(n / 1.3)))
+    instruction = REALISTIC_PROMPTS[seed_idx % len(REALISTIC_PROMPTS)]
+    parts = [f"[Case {stage_name}-{seed_idx}] Context:\n"]
+    word_count = len(parts[0].split()) + len(instruction.split())
+    order = list(range(len(pool)))
+    rng.shuffle(order)
+    cursor = 0
+    section = 1
+    while word_count < target_words:
+        passage = pool[order[cursor % len(order)]]
+        cursor += 1
+        if cursor % len(order) == 0:
+            rng.shuffle(order)
+        chunk = f"Section {section} (id={seed_idx}.{section}): {passage}"
+        c_words = chunk.split()
+        rem = target_words - word_count
+        if len(c_words) > rem:
+            parts.append(" ".join(c_words[:rem]))
+            word_count += rem
+            break
+        parts.append(chunk)
+        word_count += len(c_words)
+        section += 1
+    parts.append("\n" + instruction)
+    return "\n".join(parts)
+
+
 def http_get(url: str, timeout: float = 20.0) -> str:
     req = urllib.request.Request(url)
     with OPENER.open(req, timeout=timeout) as resp:
@@ -195,6 +335,21 @@ class MetricsPoller:
 USE_STREAM = True
 
 
+def _extract_server_error(payload) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    if payload.get("error"):
+        err = payload["error"]
+        if isinstance(err, dict):
+            return str(err.get("message") or err)
+        return str(err)
+    if payload.get("object") == "error":
+        return str(payload.get("message") or payload.get("detail") or payload)
+    if payload.get("detail") and "text" not in payload and "meta_info" not in payload:
+        return str(payload["detail"])
+    return ""
+
+
 def send_non_streaming_generate(
     router_url: str,
     prompt_text: str,
@@ -220,8 +375,12 @@ def send_non_streaming_generate(
     t_start = time.monotonic()
     with OPENER.open(req, timeout=timeout) as resp:
         http_status = getattr(resp, "status", 200)
-        payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        raw_body = resp.read().decode("utf-8", errors="replace")
+        payload = json.loads(raw_body)
     t_end = time.monotonic()
+    srv_err = _extract_server_error(payload)
+    if srv_err:
+        raise RuntimeError(f"server_error status={http_status} detail={srv_err}")
     meta = payload.get("meta_info", {})
     full_text = payload.get("text", "")
     prompt_tokens = meta.get("prompt_tokens")
@@ -281,12 +440,24 @@ def send_streaming_generate(
     chunk_times = []
     last_payload = None
     full_text = ""
+    server_err = ""
+    non_data_lines = []
 
     with OPENER.open(req, timeout=timeout) as resp:
         http_status = getattr(resp, "status", 200)
         for raw_line in resp:
             line = raw_line.decode("utf-8", errors="replace").strip()
-            if not line or not line.startswith("data:"):
+            if not line:
+                continue
+            if not line.startswith("data:"):
+                if not line.startswith(":") and not line.startswith("event:"):
+                    non_data_lines.append(line)
+                    try:
+                        maybe_err = _extract_server_error(json.loads(line))
+                        if maybe_err:
+                            server_err = maybe_err
+                    except json.JSONDecodeError:
+                        pass
                 continue
             data_str = line[5:].strip()
             if data_str == "[DONE]":
@@ -295,6 +466,10 @@ def send_streaming_generate(
             try:
                 payload = json.loads(data_str)
             except json.JSONDecodeError:
+                continue
+            maybe_err = _extract_server_error(payload)
+            if maybe_err:
+                server_err = maybe_err
                 continue
             last_payload = payload
             text = payload.get("text", "")
@@ -321,6 +496,15 @@ def send_streaming_generate(
     chunk_itls = [chunk_times[i] - chunk_times[i - 1] for i in range(1, len(chunk_times))]
 
     if not full_text.strip() or completion_tokens <= 0:
+        if server_err:
+            raise RuntimeError(f"server_error status={http_status} detail={server_err}")
+        if non_data_lines:
+            raw_joined = " ".join(non_data_lines)
+            try:
+                maybe_err = _extract_server_error(json.loads(raw_joined))
+            except json.JSONDecodeError:
+                maybe_err = ""
+            raise RuntimeError(f"server_error status={http_status} detail={maybe_err or raw_joined[:300]}")
         raise RuntimeError(f"empty_output status={http_status} meta={meta}")
 
     row = {
@@ -352,12 +536,19 @@ def summarize_rows(rows: list, wall_s: float) -> dict:
     e2es = [r["e2e_s"] for r in ok if r.get("e2e_s") is not None]
     total_out = sum(int(r.get("output_tokens_actual") or 0) for r in ok)
     total_in = sum(int(r.get("prompt_tokens_actual") or 0) for r in ok)
-    good_2s_100ms = sum(
-        1
-        for r in ok
-        if (r.get("ttft_s") is not None and r["ttft_s"] <= 2.0)
-        and (r.get("tpot_s") is not None and r["tpot_s"] <= 0.100)
-    )
+    def _count_sla(ttft_max_s: float, tpot_max_s: float) -> int:
+        return sum(
+            1
+            for r in ok
+            if (r.get("ttft_s") is not None and r["ttft_s"] <= ttft_max_s)
+            and (r.get("tpot_s") is not None and r["tpot_s"] <= tpot_max_s)
+        )
+
+    good_2s_100ms = _count_sla(2.0, 0.100)
+    good_2s_50ms = _count_sla(2.0, 0.050)
+    good_8s_50ms = _count_sla(8.0, 0.050)
+    good_2s_80ms = _count_sla(2.0, 0.080)
+    good_8s_80ms = _count_sla(8.0, 0.080)
     return {
         "total_requests": len(rows),
         "success_count": len(ok),
@@ -369,6 +560,12 @@ def summarize_rows(rows: list, wall_s: float) -> dict:
         "output_tok_per_s": (total_out / wall_s) if wall_s > 0 else 0.0,
         "req_per_s": (len(ok) / wall_s) if wall_s > 0 else 0.0,
         "goodput_2s_100ms_req_per_s": (good_2s_100ms / wall_s) if wall_s > 0 else 0.0,
+        "goodput_2s_50ms_req_per_s": (good_2s_50ms / wall_s) if wall_s > 0 else 0.0,
+        "goodput_8s_50ms_req_per_s": (good_8s_50ms / wall_s) if wall_s > 0 else 0.0,
+        "goodput_2s_80ms_req_per_s": (good_2s_80ms / wall_s) if wall_s > 0 else 0.0,
+        "goodput_8s_80ms_req_per_s": (good_8s_80ms / wall_s) if wall_s > 0 else 0.0,
+        "sla_pass_rate_2s_50ms": (good_2s_50ms / len(rows)) if rows else 0.0,
+        "sla_pass_rate_8s_50ms": (good_8s_50ms / len(rows)) if rows else 0.0,
         "ttft_p50_s": percentile(ttfts, 50),
         "ttft_p95_s": percentile(ttfts, 95),
         "ttft_p99_s": percentile(ttfts, 99),
@@ -381,7 +578,9 @@ def summarize_rows(rows: list, wall_s: float) -> dict:
     }
 
 
-def make_prompt(target_tokens: int, seed_idx: int, stage_name: str = "anchor") -> str:
+def make_prompt(target_tokens: int, seed_idx: int, stage_name: str = "anchor", corpus_mode: str = "calibrated", corpus_passages=None) -> str:
+    if corpus_mode in ("realistic", "dir"):
+        return build_realistic_prompt(target_tokens, seed_idx, stage_name=stage_name, extra_passages=corpus_passages)
     n = max(1, int(target_tokens))
     indices = _gen_word_indices(f"anchor:{stage_name}:{n}:{seed_idx}", n, with_starter=True)
     return _render_word_indices(indices)
@@ -438,14 +637,14 @@ def run_smoke(router_url: str, endpoints: dict, out_dir: Path) -> dict:
     return summary
 
 
-def run_anchor_point(router_url: str, name: str, in_tok: int, out_tok: int, concurrency: int, num_reqs: int, out_dir: Path) -> dict:
+def run_anchor_point(router_url: str, name: str, in_tok: int, out_tok: int, concurrency: int, num_reqs: int, out_dir: Path, corpus_mode: str = "calibrated", corpus_passages=None) -> dict:
     point_dir = out_dir / f"anchor_{name}_c{concurrency}"
     point_dir.mkdir(parents=True, exist_ok=True)
     raw_path = point_dir / "requests_raw.jsonl"
 
     def worker(i: int):
         rid = f"{name}-c{concurrency}-{i:03d}"
-        prompt = make_prompt(in_tok, i, stage_name=f"{name}-c{concurrency}")
+        prompt = make_prompt(in_tok, i, stage_name=f"{name}-c{concurrency}", corpus_mode=corpus_mode, corpus_passages=corpus_passages)
         try:
             row = send_streaming_generate(router_url, prompt, out_tok, rid, ignore_eos=True, timeout=1800.0)
             row["ok"] = True
@@ -466,9 +665,107 @@ def run_anchor_point(router_url: str, name: str, in_tok: int, out_tok: int, conc
             fh.flush()
     wall = time.monotonic() - t0
     stats = summarize_rows(rows, wall)
-    summary = {"stage": f"anchor_{name}", "input_tokens": in_tok, "output_tokens": out_tok, "concurrency": concurrency, "num_requests": num_reqs, "stats": stats}
+    summary = {"stage": f"anchor_{name}", "input_tokens": in_tok, "output_tokens": out_tok, "concurrency": concurrency, "num_requests": num_reqs, "corpus_mode": corpus_mode, "stats": stats}
     (point_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"[ANCHOR {name} c={concurrency}] ok={stats['success_count']}/{num_reqs} wall={wall:.1f}s out_tps={stats['output_tok_per_s']:.1f} ttft_p50={stats['ttft_p50_s']} tpot_p50_ms={stats['tpot_p50_ms']}", flush=True)
+    return summary
+
+
+def run_rate_sweep_point(
+    router_url: str,
+    name: str,
+    in_tok: int,
+    out_tok: int,
+    qps: float,
+    num_reqs: int,
+    out_dir: Path,
+    arrival_pattern: str = "poisson",
+    arrival_seed: int = 42,
+    max_concurrency: int = 0,
+    corpus_mode: str = "calibrated",
+    corpus_passages=None,
+) -> dict:
+    if qps <= 0:
+        raise ValueError(f"qps must be > 0, got {qps}")
+    qps_tag = f"{qps:g}".replace(".", "p")
+    stage_name = f"rate_{name}_qps{qps_tag}"
+    point_dir = out_dir / stage_name
+    point_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = point_dir / "requests_raw.jsonl"
+
+    rng = random.Random(_seed_int(f"rate:{stage_name}:{arrival_seed}:{arrival_pattern}"))
+    offsets_s = [0.0]
+    for _ in range(1, num_reqs):
+        delta = rng.expovariate(qps) if arrival_pattern == "poisson" else (1.0 / qps)
+        offsets_s.append(offsets_s[-1] + delta)
+
+    eff_conc = max_concurrency if max_concurrency > 0 else min(max(1, num_reqs), max(64, int(math.ceil(qps * 60.0)) + 16))
+    t0 = time.monotonic()
+
+    def worker(i: int, scheduled_offset_s: float):
+        rid = f"{name}-qps{qps_tag}-{i:04d}"
+        prompt = make_prompt(in_tok, i, stage_name=stage_name, corpus_mode=corpus_mode, corpus_passages=corpus_passages)
+        actual_send_offset_s = time.monotonic() - t0
+        try:
+            row = send_streaming_generate(router_url, prompt, out_tok, rid, ignore_eos=True, timeout=1800.0)
+            row["ok"] = True
+            row["input_tokens_expected"] = in_tok
+            row["output_tokens_expected"] = out_tok
+            row["scheduled_offset_s"] = round(scheduled_offset_s, 4)
+            row["actual_send_offset_s"] = round(actual_send_offset_s, 4)
+            row["queue_wait_s"] = round(max(0.0, actual_send_offset_s - scheduled_offset_s), 4)
+            return row
+        except Exception as exc:
+            return {
+                "request_id": rid,
+                "ok": False,
+                "error": repr(exc),
+                "input_tokens_expected": in_tok,
+                "output_tokens_expected": out_tok,
+                "scheduled_offset_s": round(scheduled_offset_s, 4),
+                "actual_send_offset_s": round(actual_send_offset_s, 4),
+                "queue_wait_s": round(max(0.0, actual_send_offset_s - scheduled_offset_s), 4),
+            }
+
+    rows = []
+    futs = []
+    with raw_path.open("w", encoding="utf-8") as fh, concurrent.futures.ThreadPoolExecutor(max_workers=eff_conc) as ex:
+        for i, sched_s in enumerate(offsets_s):
+            remain = (t0 + sched_s) - time.monotonic()
+            if remain > 0:
+                time.sleep(remain)
+            futs.append(ex.submit(worker, i, sched_s))
+        for fut in concurrent.futures.as_completed(futs):
+            row = fut.result()
+            rows.append(row)
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+
+    wall = time.monotonic() - t0
+    stats = summarize_rows(rows, wall)
+    achieved_qps = (stats["success_count"] / wall) if wall > 0 else 0.0
+    summary = {
+        "stage": stage_name,
+        "mode": "rate_sweep",
+        "workload_name": name,
+        "input_tokens": in_tok,
+        "output_tokens": out_tok,
+        "target_qps": qps,
+        "achieved_qps": round(achieved_qps, 4),
+        "arrival_pattern": arrival_pattern,
+        "concurrency": eff_conc,
+        "num_requests": num_reqs,
+        "corpus_mode": corpus_mode,
+        "stats": stats,
+    }
+    (point_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(
+        f"[RATE {name} qps={qps:g} ({arrival_pattern})] ok={stats['success_count']}/{num_reqs} "
+        f"wall={wall:.1f}s out_tps={stats['output_tok_per_s']:.1f} "
+        f"sla_2s50={stats['sla_pass_rate_2s_50ms']*100:.1f}% sla_8s50={stats['sla_pass_rate_8s_50ms']*100:.1f}% "
+        f"ttft_p50={stats['ttft_p50_s']} tpot_p50_ms={stats['tpot_p50_ms']}",
+        flush=True,
+    )
     return summary
 
 
@@ -661,8 +958,14 @@ def main():
     parser.add_argument("--agentx-max-duration-s", type=float, default=7200.0)
     parser.add_argument("--agentx-max-workers", type=int, default=16)
     parser.add_argument("--anchors-spec", default="", help="Semicolon- or comma-separated name:in:out:conc:nreq")
+    parser.add_argument("--rate-spec", default="", help="Semicolon- or comma-separated name:in:out:qps:nreq[:max_conc]")
+    parser.add_argument("--arrival-pattern", choices=("poisson", "constant"), default="poisson")
+    parser.add_argument("--arrival-seed", type=int, default=42)
+    parser.add_argument("--corpus-mode", choices=("calibrated", "realistic", "dir"), default="calibrated")
+    parser.add_argument("--corpus-dir", default="", help="Optional directory of text/jsonl files when --corpus-mode=dir")
     parser.add_argument("--extra-endpoints", default="", help="Comma-separated name=url for extra metrics polling")
     args = parser.parse_args()
+    corpus_passages = load_corpus_dir_passages(args.corpus_dir) if args.corpus_mode == "dir" else None
 
     if not args.non_pd and (not args.p1.strip() or not args.p2.strip()):
         parser.error("--p1 and --p2 are required unless --non-pd is set")
@@ -729,7 +1032,51 @@ def main():
                     ("A2_2560_4k", 2560, 4096, 8, 16),
                 ]
             for name, in_tok, out_tok, conc, nreq in anchors:
-                all_summaries["stages"].append(run_anchor_point(args.router, name, in_tok, out_tok, conc, nreq, out_dir))
+                all_summaries["stages"].append(
+                    run_anchor_point(
+                        args.router,
+                        name,
+                        in_tok,
+                        out_tok,
+                        conc,
+                        nreq,
+                        out_dir,
+                        corpus_mode=args.corpus_mode,
+                        corpus_passages=corpus_passages,
+                    )
+                )
+        if args.rate_spec.strip():
+            rates = []
+            for item in args.rate_spec.replace(";", ",").replace("|", ",").split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                parts = item.split(":")
+                if len(parts) not in (5, 6):
+                    raise ValueError(
+                        f"Invalid rate item {item!r} in --rate-spec={args.rate_spec!r}; "
+                        "expected name:in_tok:out_tok:qps:num_reqs[:max_conc]"
+                    )
+                nm, it, ot, qps_s, nr = parts[:5]
+                mc = int(parts[5]) if len(parts) == 6 else 0
+                rates.append((nm.strip(), int(it), int(ot), float(qps_s), int(nr), mc))
+            for name, in_tok, out_tok, qps_val, nreq, mc in rates:
+                all_summaries["stages"].append(
+                    run_rate_sweep_point(
+                        args.router,
+                        name,
+                        in_tok,
+                        out_tok,
+                        qps_val,
+                        nreq,
+                        out_dir,
+                        arrival_pattern=args.arrival_pattern,
+                        arrival_seed=args.arrival_seed,
+                        max_concurrency=mc,
+                        corpus_mode=args.corpus_mode,
+                        corpus_passages=corpus_passages,
+                    )
+                )
         if not args.skip_agentx:
             all_summaries["stages"].append(run_agentx_replay(args.router, Path(args.workload), endpoints, out_dir, max_workers=args.agentx_max_workers, max_duration_s=args.agentx_max_duration_s))
     finally:

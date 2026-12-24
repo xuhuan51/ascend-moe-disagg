@@ -12,6 +12,7 @@
 #SBATCH --output=runs/launch_driver/bench-%j.log
 
 set -uo pipefail
+ulimit -n 65536 2>/dev/null || true
 
 GROUP_NAME="${GROUP_NAME:-I_nonpd_4n_ep64}"
 DPA_FLAG="${DPA_FLAG:-1}"
@@ -53,7 +54,15 @@ export BOOT_PORT=$((28000 + PORT_OFF))
 export ROUTER_PORT=$((31000 + PORT_OFF))
 
 export PD_EP_SIZE="$DECODE_EP"
-export PD_CONTEXT_LENGTH=32768
+export SPEC_ALGO="${SPEC_ALGO:-}"
+export SPEC_NUM_STEPS="${SPEC_NUM_STEPS:-}"
+export SPEC_EAGLE_TOPK="${SPEC_EAGLE_TOPK:-}"
+export SPEC_NUM_DRAFT_TOKENS="${SPEC_NUM_DRAFT_TOKENS:-}"
+if [[ -n "$SPEC_ALGO" ]]; then
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-33024}"
+else
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-32768}"
+fi
 export PD_CHUNKED_PREFILL_SIZE="${PD_CHUNKED_PREFILL_SIZE:-4096}"
 export ENABLE_RADIX_CACHE="${ENABLE_RADIX_CACHE:-0}"
 export ASCEND_MF_TRANSFER_PROTOCOL="${ASCEND_MF_TRANSFER_PROTOCOL:-sdma}"
@@ -63,10 +72,6 @@ export DECODE_GRAPH_BS_LIST="${DECODE_GRAPH_BS_LIST:-16,32,64}"
 export DECODE_MEM_FRACTION="${DECODE_MEM_FRACTION:-0.86}"
 export DECODE_EXPERT_RECORDER_MODE="${DECODE_EXPERT_RECORDER_MODE:-}"
 export DECODE_EXPERT_BALANCEDNESS_MODE="${DECODE_EXPERT_BALANCEDNESS_MODE:-off}"
-export SPEC_ALGO="${SPEC_ALGO:-}"
-export SPEC_NUM_STEPS="${SPEC_NUM_STEPS:-}"
-export SPEC_EAGLE_TOPK="${SPEC_EAGLE_TOPK:-}"
-export SPEC_NUM_DRAFT_TOKENS="${SPEC_NUM_DRAFT_TOKENS:-}"
 export NNODES=4
 export TP_SIZE="$DECODE_TP"
 export DP_SIZE="$DECODE_DP"
@@ -179,7 +184,7 @@ fi
 if [[ -n "${SUITE_EXTRA_ARGS:-}" ]]; then
     SUITE_ARGS+=(${SUITE_EXTRA_ARGS})
 fi
-/usr/bin/python3 "$ROOT/scripts/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
+/usr/bin/python3 "$ROOT/scripts/bench/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
 RC=$?
 echo "[$(date '+%F %T')] Non-PD benchmark suite finished with exit code $RC"
 exit $RC

@@ -1066,5 +1066,139 @@ class TestFullstackCharts(unittest.TestCase):
                     self.assertGreater(fp.stat().st_size, 10000, f"Chart file suspiciously small: {fp}")
 
 
+class TestP04Enhancements(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_suite_module()
+
+    def test_all_sbatch_use_scripts_bench_path_and_nonpd_8n_contracts(self):
+        sbatch_dir = REPO_ROOT / "scripts" / "slurm"
+        sbatch_files = sorted(sbatch_dir.glob("*.sbatch"))
+        self.assertGreaterEqual(len(sbatch_files), 9)
+        for sf in sbatch_files:
+            txt = sf.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "$ROOT/scripts/run_2p2d_suite.py",
+                txt,
+                f"Stale suite path in {sf.name}",
+            )
+            if "run_2p2d_suite.py" in txt:
+                self.assertIn("$ROOT/scripts/bench/run_2p2d_suite.py", txt, f"Missing bench path in {sf.name}")
+        nonpd8 = (sbatch_dir / "launch_nonpd_8n_2x_ep64.sbatch").read_text(encoding="utf-8")
+        self.assertIn("#SBATCH --exclude=npu02", nonpd8)
+        self.assertIn("ulimit -n 65536", nonpd8)
+        self.assertIn("LAUNCH_NONPD_ROUTER=1", nonpd8)
+        self.assertIn("33024", nonpd8)
+
+    def test_streaming_server_error_surfaces_instead_of_empty_output(self):
+        class ErrHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                err = {"error": {"message": "Requested token count exceeds the model's maximum context length of 32768 tokens."}}
+                self.wfile.write(f"data: {json.dumps(err)}\n\n".encode("utf-8"))
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        srv = _ThreadedHTTPServer(("127.0.0.1", 0), ErrHandler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}"
+            with self.assertRaises(RuntimeError) as ctx:
+                self.mod.send_streaming_generate(url, "hello", 16, "err-req-1")
+            self.assertIn("server_error", str(ctx.exception))
+            self.assertIn("maximum context length", str(ctx.exception))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_realistic_corpus_and_rate_sweep_mode(self):
+        p0 = self.mod.make_prompt(256, 0, stage_name="A5_4k4k", corpus_mode="realistic")
+        p1 = self.mod.make_prompt(256, 1, stage_name="A5_4k4k", corpus_mode="realistic")
+        assert_non_repetitive(self, p0, "realistic-0")
+        self.assertNotEqual(p0, p1)
+
+        state = MockSGLangState()
+        server, url = start_mock_server(state)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_dir = Path(tmp) / "bench"
+                summary = self.mod.run_rate_sweep_point(
+                    url,
+                    "A3_2k1k",
+                    128,
+                    8,
+                    qps=20.0,
+                    num_reqs=6,
+                    out_dir=out_dir,
+                    arrival_pattern="poisson",
+                    arrival_seed=7,
+                    corpus_mode="realistic",
+                )
+                self.assertEqual(summary["mode"], "rate_sweep")
+                self.assertEqual(summary["target_qps"], 20.0)
+                self.assertEqual(summary["stats"]["success_count"], 6)
+                self.assertIn("goodput_2s_50ms_req_per_s", summary["stats"])
+                self.assertIn("goodput_8s_50ms_req_per_s", summary["stats"])
+                self.assertTrue((out_dir / "rate_A3_2k1k_qps20" / "summary.json").exists())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_synthetic_agentx_generator_and_summarizer_unified_sla(self):
+        gen_path = REPO_ROOT / "scripts" / "bench" / "generate_synthetic_agentx.py"
+        self.assertTrue(gen_path.exists())
+        state = MockSGLangState()
+        server, url = start_mock_server(state)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_p = Path(tmp)
+                wl = tmp_p / "synth.jsonl"
+                res = subprocess.run(
+                    [sys.executable, str(gen_path), "--out", str(wl), "--plays", "2", "--turns-per-play", "3", "--max-context", "1024"],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                lines = [json.loads(l) for l in wl.read_text(encoding="utf-8").splitlines() if l.strip()]
+                self.assertEqual(len(lines), 7)  # 1 header + 6 records
+                for rec in lines[1:]:
+                    self.assertLessEqual(rec["input_length"] + rec["output_length"], 1024)
+
+                run_dir = tmp_p / "20261224T1000_test_run_job99999"
+                (run_dir / "meta").mkdir(parents=True)
+                (run_dir / "meta" / "config.json").write_text(
+                    json.dumps({"group": "test_grp", "topology": "4P + 1xEP64", "job_id": "99999", "decode_tp": 64, "prefill_nodes": ["n0", "n1", "n2", "n3"], "decode_nodes": ["n4", "n5", "n6", "n7"]}),
+                    encoding="utf-8",
+                )
+                out_dir = run_dir / "bench"
+                self.mod.run_rate_sweep_point(url, "A1_8k1k", 128, 8, qps=30.0, num_reqs=4, out_dir=out_dir, arrival_pattern="constant")
+                self.mod.run_agentx_replay(url, wl, {"p1": url, "p2": url, "decode": url}, out_dir, max_workers=4, max_duration_s=60.0)
+
+                md_out = tmp_p / "report.md"
+                json_out = tmp_p / "report.json"
+                sres = subprocess.run(
+                    [sys.executable, str(SUMMARIZE_PATH), "--runs", str(run_dir), "--out-md", str(md_out), "--out-json", str(json_out)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(sres.returncode, 0, sres.stderr)
+                bundle = json.loads(json_out.read_text(encoding="utf-8"))
+                self.assertGreaterEqual(len(bundle["stages"]), 2)
+                for st in bundle["stages"]:
+                    self.assertIn("sla_goodput_2s_50ms", st)
+                    self.assertIn("sla_goodput_8s_50ms", st)
+                    self.assertIn("sla_pass_rate_2s_50ms", st)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

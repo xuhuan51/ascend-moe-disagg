@@ -423,10 +423,8 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         else:
             strict_ok_rows.append(r)
 
-    # Stage-aware SLA thresholds:
-    # A3_2k1k: TTFT <= 2.0s & TPOT <= 50ms (aux <= 80ms)
-    # A1_8k1k / AgentX / others: TTFT <= 8.0s & TPOT <= 50ms (aux <= 80ms)
-    is_a3 = stage.startswith("anchor_A3_")
+    # Stage-aware SLA thresholds (legacy primary column) + unified fixed SLA columns (2s/50ms & 8s/50ms):
+    is_a3 = stage.startswith("anchor_A3_") or stage.startswith("rate_A3_") or "_2k1k" in stage
     ttft_sla_s = 2.0 if is_a3 else 8.0
     sla_rule = f"{int(ttft_sla_s)}s/50ms"
 
@@ -442,20 +440,29 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         total_out = sum(int(r.get("output_tokens_actual") or 0) for r in src)
         out_tps = (total_out / wall_s) if wall_s > 0 else float(st.get("output_tok_per_s") or 0.0)
         req_s = (len(src) / wall_s) if wall_s > 0 else float(st.get("req_per_s") or 0.0)
-        sla_ok = sum(
-            1
-            for r in src
-            if (r.get("ttft_s") is not None and float(r["ttft_s"]) <= ttft_sla_s)
-            and (r.get("tpot_s") is not None and float(r["tpot_s"]) <= 0.050)
-        )
-        sla_ok_80 = sum(
-            1
-            for r in src
-            if (r.get("ttft_s") is not None and float(r["ttft_s"]) <= ttft_sla_s)
-            and (r.get("tpot_s") is not None and float(r["tpot_s"]) <= 0.080)
-        )
+
+        def _count_sla(ttft_limit_s: float, tpot_limit_s: float) -> int:
+            return sum(
+                1
+                for r in src
+                if (r.get("ttft_s") is not None and float(r["ttft_s"]) <= ttft_limit_s)
+                and (r.get("tpot_s") is not None and float(r["tpot_s"]) <= tpot_limit_s)
+            )
+
+        sla_ok = _count_sla(ttft_sla_s, 0.050)
+        sla_ok_80 = _count_sla(ttft_sla_s, 0.080)
+        sla_ok_2s_50 = _count_sla(2.0, 0.050)
+        sla_ok_8s_50 = _count_sla(8.0, 0.050)
+        sla_ok_2s_80 = _count_sla(2.0, 0.080)
+        sla_ok_8s_80 = _count_sla(8.0, 0.080)
         sla_goodput = (sla_ok / wall_s) if wall_s > 0 else 0.0
         sla_goodput_80 = (sla_ok_80 / wall_s) if wall_s > 0 else 0.0
+        sla_goodput_2s_50 = (sla_ok_2s_50 / wall_s) if wall_s > 0 else 0.0
+        sla_goodput_8s_50 = (sla_ok_8s_50 / wall_s) if wall_s > 0 else 0.0
+        sla_goodput_2s_80 = (sla_ok_2s_80 / wall_s) if wall_s > 0 else 0.0
+        sla_goodput_8s_80 = (sla_ok_8s_80 / wall_s) if wall_s > 0 else 0.0
+        sla_pass_rate_2s_50 = (sla_ok_2s_50 / total_reqs) if total_reqs > 0 else 0.0
+        sla_pass_rate_8s_50 = (sla_ok_8s_50 / total_reqs) if total_reqs > 0 else 0.0
         for r in src:
             meta = r.get("meta_info") if isinstance(r.get("meta_info"), dict) else {}
             sal = r.get("spec_accept_length", meta.get("spec_accept_length"))
@@ -473,6 +480,12 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         req_s = float(st.get("req_per_s") or 0.0)
         sla_goodput = None
         sla_goodput_80 = None
+        sla_goodput_2s_50 = st.get("goodput_2s_50ms_req_per_s")
+        sla_goodput_8s_50 = st.get("goodput_8s_50ms_req_per_s")
+        sla_goodput_2s_80 = st.get("goodput_2s_80ms_req_per_s")
+        sla_goodput_8s_80 = st.get("goodput_8s_80ms_req_per_s")
+        sla_pass_rate_2s_50 = st.get("sla_pass_rate_2s_50ms")
+        sla_pass_rate_8s_50 = st.get("sla_pass_rate_8s_50ms")
 
     ttft_mean = mean_val(ttfts)
     ttft_p50 = percentile(ttfts, 50) if ttfts else st.get("ttft_p50_s")
@@ -495,7 +508,10 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         "total_dies": topo["total_dies"],
         "decode_dies": topo["decode_dies"],
         "stage": stage,
+        "mode": data.get("mode", "concurrency"),
         "concurrency": data.get("concurrency"),
+        "target_qps": data.get("target_qps"),
+        "achieved_qps": data.get("achieved_qps"),
         "input_tokens": data.get("input_tokens"),
         "output_tokens": data.get("output_tokens"),
         "strict_ok": strict_ok,
@@ -510,6 +526,12 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         "sla_rule": sla_rule,
         "sla_goodput_primary": round(sla_goodput, 3) if sla_goodput is not None else None,
         "sla_goodput_aux_80ms": round(sla_goodput_80, 3) if sla_goodput_80 is not None else None,
+        "sla_goodput_2s_50ms": round(sla_goodput_2s_50, 3) if sla_goodput_2s_50 is not None else None,
+        "sla_goodput_8s_50ms": round(sla_goodput_8s_50, 3) if sla_goodput_8s_50 is not None else None,
+        "sla_goodput_2s_80ms": round(sla_goodput_2s_80, 3) if sla_goodput_2s_80 is not None else None,
+        "sla_goodput_8s_80ms": round(sla_goodput_8s_80, 3) if sla_goodput_8s_80 is not None else None,
+        "sla_pass_rate_2s_50ms": round(sla_pass_rate_2s_50, 4) if sla_pass_rate_2s_50 is not None else None,
+        "sla_pass_rate_8s_50ms": round(sla_pass_rate_8s_50, 4) if sla_pass_rate_8s_50 is not None else None,
         "avg_accept_length": round(avg_acc_len, 3) if avg_acc_len is not None else None,
         "avg_accept_rate": round(avg_acc_rate, 3) if avg_acc_rate is not None else None,
         "ttft_mean_s": round(ttft_mean, 2) if ttft_mean is not None else None,
@@ -553,7 +575,7 @@ def main():
         "",
         "## 1. Stage Performance & Per-Die Efficiency (Strict Credibility Audited)",
         "",
-        "> **Strict OK** 校验每条请求的 `output_tokens_actual >= expected - 1`（排除 HTTP 200 中途截断假成功）；**TPS/Die** 分别按整群总卡数和 Decode 卡数归一化；**SLA Goodput** 按阶段分级口径计算（`A3_2k1k`: `TTFT<=2s & TPOT<=50ms` [辅 `80ms`]；`A1_8k1k / AgentX`: `TTFT<=8s & TPOT<=50ms` [辅 `80ms`]）。",
+        "> **Strict OK** 校验每条请求的 `output_tokens_actual >= expected - 1`（排除 HTTP 200 中途截断假成功，注意仅校验输出完整性，不代表语义正确性）；**TPS/Die** 分别按整群总卡数和 Decode 卡数归一化；**SLA Goodput** 同时在 JSON/CSV 固化统一门槛（`2s/50ms`、`8s/50ms`、`2s/80ms`、`8s/80ms`）避免跨规模混用阈值；**MTP 指标定义**：`spec_accept_length = completion_tokens / verify_ct`，`spec_accept_rate = accepted_drafts / proposed_drafts`（`accept_len ≈ 1 + (draft-1) × accept_rate`）。",
         "",
         "| Group (Topo/Job) | Stage | Strict OK (Trunc) | Out TPS | TPS/Die (Total) | TPS/Die (Decode) | Req/s | TTFT Mean/P50/P90/P99 (s) | TPOT Mean/P50/P90/P99 (ms) | SLA Goodput (50ms / 80ms) | MTP Accept Len |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",

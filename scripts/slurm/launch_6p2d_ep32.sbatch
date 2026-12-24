@@ -79,7 +79,6 @@ export PD_DECODE_TP="$DECODE_TP"
 export PD_DECODE_DP="$DECODE_DP"
 export PD_DECODE_MOE_DP=1
 export PD_DPA="$DPA_FLAG"
-export PD_CONTEXT_LENGTH=32768
 export PD_SKIP_GATE_SMOKE=1
 export PD_BOOTSTRAP_TIMEOUT=1800
 export PD_WAITING_TIMEOUT=1800
@@ -89,10 +88,12 @@ export SPEC_NUM_STEPS="${SPEC_NUM_STEPS:-}"
 export SPEC_EAGLE_TOPK="${SPEC_EAGLE_TOPK:-}"
 export SPEC_NUM_DRAFT_TOKENS="${SPEC_NUM_DRAFT_TOKENS:-}"
 if [[ -n "$SPEC_ALGO" ]]; then
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-33024}"
     export PD_MAX_TOTAL_TOKENS="${PREFILL_MAX_TOTAL_TOKENS:-24576}"
     export PREFILL_MEM_FRACTION="${PREFILL_MEM_FRACTION:-0.86}"
     DEFAULT_DECODE_TOKENS=114688
 else
+    export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-32768}"
     export PD_MAX_TOTAL_TOKENS="${PREFILL_MAX_TOTAL_TOKENS:-40960}"
     export PREFILL_MEM_FRACTION="${PREFILL_MEM_FRACTION:-0.90}"
     DEFAULT_DECODE_TOKENS=131072
@@ -263,7 +264,7 @@ fi
 if [[ -n "${SUITE_EXTRA_ARGS:-}" ]]; then
     SUITE_ARGS+=(${SUITE_EXTRA_ARGS})
 fi
-/usr/bin/python3 "$ROOT/scripts/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
+/usr/bin/python3 "$ROOT/scripts/bench/run_2p2d_suite.py" "${SUITE_ARGS[@]}" > "$RUN/bench/suite.log" 2>&1
 RC=$?
 echo "[$(date '+%F %T')] Benchmark suite finished with exit code $RC"
 exit $RC

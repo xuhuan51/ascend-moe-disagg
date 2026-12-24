@@ -68,7 +68,7 @@ export PD_DECODE_TP="$DECODE_TP"
 export PD_DECODE_DP="$DECODE_DP"
 export PD_DECODE_MOE_DP=1
 export PD_DPA="$DPA_FLAG"
-export PD_CONTEXT_LENGTH=32768
+export PD_CONTEXT_LENGTH="${PD_CONTEXT_LENGTH:-32768}"
 export PD_SKIP_GATE_SMOKE=1
 export PD_BOOTSTRAP_TIMEOUT=1800
 export PD_WAITING_TIMEOUT=1800
@@ -177,7 +177,7 @@ if [[ -f "$ROOT/scripts/telemetry/npu_telemetry_collector.py" ]]; then
 fi
 
 echo "[$(date '+%F %T')] Starting 2P4D benchmark suite ($GROUP_NAME)..."
-/usr/bin/python3 "$ROOT/scripts/run_2p2d_suite.py" \
+/usr/bin/python3 "$ROOT/scripts/bench/run_2p2d_suite.py" \
     --router "$ROUTER_URL" \
     --p1 "http://${P1_IP}:${SERVICE_PORT}" \
     --p2 "http://${P2_IP}:${SERVICE_PORT}" \

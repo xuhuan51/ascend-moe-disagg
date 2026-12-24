@@ -139,6 +139,11 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "SGLANG_EXPERT_DISTRIBUTION_RECORDER_DIR": f"/tmp/pd-study/{os.path.relpath(job_dir, env['WORK'])}/ep_records",
         "SERVICE_PORT": env["SERVICE_PORT"], "BOOT_PORT": env.get("BOOT_PORT", "28964"),
         "ROUTER_PORT": env.get("ROUTER_PORT", "31966"), "RUN_BASENAME": os.path.relpath(job_dir, env["WORK"]),
+        "LAUNCH_NONPD_ROUTER": env.get("LAUNCH_NONPD_ROUTER", "0"),
+        "NONPD_WORKER_URLS": env.get("NONPD_WORKER_URLS", ""),
+        "NONPD_ROUTER_POLICY": env.get("NONPD_ROUTER_POLICY", "round_robin"),
+        "NONPD_PROMETHEUS_PORT": env.get("NONPD_PROMETHEUS_PORT", "32966"),
+        "P2_ROUTER_DISABLE_CB": env.get("P2_ROUTER_DISABLE_CB", "0"),
     }
     for key, value in fields.items():
         args.extend(("--env", f"{key}={value}"))
