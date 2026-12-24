@@ -1,0 +1,120 @@
+{
+  "job_id": "14703",
+  "hardware": "1x Ascend 910C (16 Dies)",
+  "model": "GLM-5.3-w8a8 (750B, 78 layers + 1-layer native MTP)",
+  "multi_tp_matrix": {
+    "TP4": {
+      "world_size": 4,
+      "layers": 78,
+      "n_pages": 128,
+      "page_size": 128,
+      "rank0_main_host_gb": 2.249,
+      "rank0_draft_host_mb": 28.84,
+      "peer_ranks_host_bytes": 0,
+      "checks": {
+        "prefix_0pct_miss": true,
+        "prefix_50pct_partial_hit": true,
+        "prefix_100pct_full_hit": true,
+        "mtp_draft_kv_exact": true,
+        "eviction_and_reload": true,
+        "concurrent_d2h_h2d_allreduce": true,
+        "long_run_no_leak": true
+      },
+      "metrics": {
+        "d2h_full_ms": 49.28,
+        "h2d_full_ms": 122.85,
+        "stress_iters": 20,
+        "stress_h2d_p50_ms": 120.95,
+        "stress_h2d_max_ms": 122.25,
+        "stress_rss_delta_mb": 4.66,
+        "stress_vmpin_delta_mb": 0.0,
+        "stress_hbm_delta_mb": 0.0
+      }
+    },
+    "TP8": {
+      "world_size": 8,
+      "layers": 78,
+      "n_pages": 128,
+      "page_size": 128,
+      "rank0_main_host_gb": 2.249,
+      "rank0_draft_host_mb": 28.84,
+      "peer_ranks_host_bytes": 0,
+      "checks": {
+        "prefix_0pct_miss": true,
+        "prefix_50pct_partial_hit": true,
+        "prefix_100pct_full_hit": true,
+        "mtp_draft_kv_exact": true,
+        "eviction_and_reload": true,
+        "concurrent_d2h_h2d_allreduce": true,
+        "long_run_no_leak": true
+      },
+      "metrics": {
+        "d2h_full_ms": 53.05,
+        "h2d_full_ms": 131.05,
+        "stress_iters": 20,
+        "stress_h2d_p50_ms": 128.09,
+        "stress_h2d_max_ms": 138.2,
+        "stress_rss_delta_mb": 6.18,
+        "stress_vmpin_delta_mb": 0.0,
+        "stress_hbm_delta_mb": 0.0
+      }
+    },
+    "TP16": {
+      "world_size": 16,
+      "layers": 78,
+      "n_pages": 128,
+      "page_size": 128,
+      "rank0_main_host_gb": 2.249,
+      "rank0_draft_host_mb": 28.84,
+      "peer_ranks_host_bytes": 0,
+      "checks": {
+        "prefix_0pct_miss": true,
+        "prefix_50pct_partial_hit": true,
+        "prefix_100pct_full_hit": true,
+        "mtp_draft_kv_exact": true,
+        "eviction_and_reload": true,
+        "concurrent_d2h_h2d_allreduce": true,
+        "long_run_no_leak": true
+      },
+      "metrics": {
+        "d2h_full_ms": 53.36,
+        "h2d_full_ms": 135.47,
+        "stress_iters": 50,
+        "stress_h2d_p50_ms": 133.57,
+        "stress_h2d_max_ms": 142.58,
+        "stress_rss_delta_mb": 7.63,
+        "stress_vmpin_delta_mb": 0.0,
+        "stress_hbm_delta_mb": 0.0
+      }
+    }
+  },
+  "e2e_750b_tp16": {
+    "arm1_baseline_no_hicache": {
+      "context_length": 32768,
+      "p0_cold_miss_wall_s": 48.551,
+      "p1_partial_50pct_wall_s": 40.142,
+      "p2_full_100pct_wall_s": 40.924,
+      "p3_math_code_wall_s": 54.435,
+      "p0_repeat_wall_s": 41.04
+    },
+    "arm3_hicache_tpdedup_mtp3": {
+      "context_length": 33024,
+      "hicache_backup_ops": 704,
+      "hicache_backup_total_s": 0.534,
+      "hicache_host_used_tokens": 65024,
+      "realistic_corpus_cases": {
+        "p0_cold_miss": {"ok": true, "in": 4486, "out": 96, "wall_s": 37.384, "spec_accept_length": 2.133, "spec_accept_rate": 0.370},
+        "p1_partial_50pct_hit": {"ok": true, "in": 2905, "out": 96, "wall_s": 22.733, "spec_accept_length": 2.824, "spec_accept_rate": 0.618},
+        "p2_full_100pct_hit": {"ok": true, "in": 4486, "out": 96, "wall_s": 26.842, "spec_accept_length": 1.920, "spec_accept_rate": 0.300},
+        "p3_math_code_prose": {"ok": true, "in": 30, "out": 128, "wall_s": 22.994, "spec_accept_length": 3.048, "spec_accept_rate": 0.683},
+        "p0_after_eviction_l2_reload": {"ok": true, "in": 4486, "out": 96, "wall_s": 18.796, "spec_accept_length": 2.667, "spec_accept_rate": 0.546}
+      },
+      "realistic_mean_accept_length": 2.518,
+      "realistic_mean_accept_rate": 0.503,
+      "boundary_32766_verification": {
+        "boundary_32640_126": {"ok": true, "prompt_tokens": 32640, "completion_tokens": 126, "wall_s": 40.032, "spec_accept_length": 2.291, "spec_accept_rate": 0.424},
+        "boundary_32448_318": {"ok": true, "prompt_tokens": 32448, "completion_tokens": 318, "wall_s": 80.031, "spec_accept_length": 2.321, "spec_accept_rate": 0.438}
+      }
+    }
+  }
+}
