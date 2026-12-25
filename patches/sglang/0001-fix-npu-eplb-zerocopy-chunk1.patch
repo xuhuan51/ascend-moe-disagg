@@ -11,7 +11,7 @@
  
  import einops
  import torch
-@@ -28,12 +29,254 @@
+@@ -28,12 +29,251 @@
  )
  from sglang.srt.runtime_context import get_device
  from sglang.srt.utils import get_bool_env_var
@@ -185,11 +185,7 @@
 +    rank: int,
 +    log_metrics: bool,
 +) -> Dict[int, List[int]]:
-+    import sglang.srt.distributed.parallel_state as _ps
-+
-+    ep_group = _ps.get_moe_ep_group() if hasattr(_ps, "get_moe_ep_group") else None
-+    if ep_group is None:
-+        ep_group = _ps.get_tp_group()
++    from sglang.srt.distributed.parallel_state import get_tp_group
 +
 +    old_placements = old_metadata.physical_to_logical_map_cpu
 +    new_placements = new_metadata.physical_to_logical_map_cpu
@@ -219,7 +215,8 @@
 +            continue
 +        local_update_plan.append((layer, old_p, new_p))
 +
-+    group = ep_group.device_group
++    tp_group = get_tp_group()
++    group = tp_group.device_group
 +    world_size = torch.distributed.get_world_size(group)
 +    sample_weights = weights_by_layer[changed_layer_ids[0]]
 +    layouts = [_npu_expert_storage_layout(w) for w in sample_weights]
@@ -253,7 +250,7 @@
 +            log_metrics=log_metrics,
 +            group=group,
 +        )
-+        torch.npu.synchronize()
++        torch.npu.current_stream().synchronize()
 +        del migration_weights
 +        if missing_experts:
 +            missing_experts_by_layer[layer] = missing_experts
@@ -266,7 +263,7 @@
  
  class ExpertLocationUpdater:
      def __init__(self):
-@@ -145,6 +388,17 @@
+@@ -145,6 +385,17 @@
  ):
      log_metrics = get_bool_env_var("SGLANG_EXPERT_LOCATION_UPDATER_LOG_METRICS")
  
@@ -284,7 +281,7 @@
      temp_buffers = create_temp_buffers(
          routed_experts_weights_of_layer[update_layer_ids[0]]
      )
-@@ -194,6 +448,7 @@
+@@ -194,6 +445,7 @@
      missing_logical_experts_info: Optional[List[int]] = None,
      debug: bool = False,
      log_metrics: bool = False,
@@ -292,7 +289,7 @@
  ):
      assert all(
          tensor.shape[0] == num_local_physical_experts
-@@ -356,6 +611,7 @@
+@@ -356,6 +608,7 @@
                          op=torch.distributed.irecv,
                          tensor=_get_tensor(temp_buffers, i, dst_expert_location),
                          peer=src_rank,
@@ -300,7 +297,7 @@
                      )
                      for i in range(num_tensors)
                  ],
-@@ -406,6 +662,7 @@
+@@ -406,6 +659,7 @@
                              routed_experts_weights, i, src_expert_location
                          ),
                          peer=dst_rank,
@@ -308,7 +305,7 @@
                      )
                      for dst_rank in all_dst_ranks
                      for i in range(num_tensors)
-@@ -491,6 +748,11 @@
+@@ -491,6 +745,11 @@
          # (based on num_physical_experts) so matching send/recv pairs land in
          # the same batch. Set batch_chunk_size >= num_physical_experts to disable.
          batch_chunk_size = envs.SGLANG_EPLB_P2P_BATCH_CHUNK_SIZE.get()
@@ -320,12 +317,12 @@
          ops_by_expert = {eid: ops for eid, ops in sorted_infos}
          for start in range(0, num_physical_experts, batch_chunk_size):
              batch_ops = []
-@@ -503,6 +765,8 @@
+@@ -503,6 +762,8 @@
                  reqs = torch.distributed.batch_isend_irecv(batch_ops)
                  for req in reqs:
                      req.wait()
 +                if is_npu():
-+                    torch.npu.synchronize()
++                    torch.npu.current_stream().synchronize()
  
      def _execute_buffer2weight_copies(buffer2weight_copy_infos):
          for (

@@ -18,11 +18,11 @@
 +    def _prewarm_npu_eplb_p2p(self):
 +        import time as _time
 +        import torch.distributed as _dist
-+        import sglang.srt.distributed.parallel_state as _ps
++        from sglang.srt.distributed.parallel_state import get_tp_group
 +
-+        ep_group = _ps.get_moe_ep_group() if hasattr(_ps, "get_moe_ep_group") else None
-+        if ep_group is None:
-+            ep_group = _ps.get_tp_group()
++        # Note: prewarm on tp_group (NOT moe_ep_group); P2P AIV collectives on
++        # moe_ep_group corrupt subsequent ACLGraph capture (CANN 9.0 507035).
++        ep_group = get_tp_group()
 +        group = ep_group.device_group
 +        if ep_group.world_size <= 1:
 +            return
@@ -61,7 +61,7 @@
 +        torch.npu.empty_cache()
 +        if ep_group.rank == ep_group.ranks[0]:
 +            logger.info(
-+                f"[EPLBManager] NPU EP-group HCCL P2P prewarm completed for world_size={ep_group.world_size} in {_time.monotonic() - t0:.2f}s"
++                f"[EPLBManager] NPU TP-group HCCL P2P prewarm completed for world_size={ep_group.world_size} in {_time.monotonic() - t0:.2f}s"
 +            )
 +
      def on_forward_pass_end(self):

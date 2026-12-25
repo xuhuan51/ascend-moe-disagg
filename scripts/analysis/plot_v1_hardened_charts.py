@@ -164,66 +164,75 @@ def plot_fig12_16n_topology(out_path: Path):
 
 
 def plot_fig13_ep64_attribution(out_path: Path):
-    fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.9), gridspec_kw={"width_ratios": [1.35, 1.0]})
+    fig, axes = plt.subplots(1, 2, figsize=(15.5, 5.1), gridspec_kw={"width_ratios": [1.38, 1.05]})
 
-    # Panel A: Stacked per-step hardware kernel breakdown (all 64 Dies msprof)
+    # Panel A: Stacked per-step hardware kernel breakdown (all 64 Dies msprof, 4 arms)
     ax = axes[0]
     configs = [
-        "EP64 bs=16/DP\nEPLB OFF\n(4 exp/Die)",
-        "EP64 bs=64/DP\nEPLB OFF\n(4 exp/Die, Bal=0.258)",
-        "EP64 bs=64/DP\nEPLB-64 ON\n(5 exp/Die, Bal=0.556)",
+        "bs=16/DP\nEPLB OFF\n(4 exp/Die)",
+        "bs=64/DP\nEPLB OFF\n(4 exp/Die, Bal=0.258)",
+        "bs=64/DP\nEPLB RED0\n(4 exp/Die, Bal=0.426)",
+        "bs=64/DP\nEPLB RED64\n(5 exp/Die, Bal=0.556)",
     ]
     cats = [
-        ("Dense/MLA/Shared Q-MatMul", [15.21, 14.20, 13.47], "#1d4ed8"),
-        ("Attention (SparseFA+Idx)", [6.37, 13.11, 13.04], "#0ea5e9"),
-        ("MoE Routed GroupedMatmul", [6.23, 9.67, 11.46], "#dc2626"),
-        ("DeepEP Dispatch + Combine", [9.94, 9.20, 7.68], "#f59e0b"),
-        ("TP/DP Collective (HCCL)", [15.14, 7.71, 7.12], "#8b5cf6"),
-        ("SwiGLU + Quant/Norm + Other", [15.73, 16.68, 17.16], "#94a3b8"),
+        ("Dense/MLA/Shared Q-MatMul", [15.21, 14.20, 14.65, 13.47], "#1d4ed8"),
+        ("Attention (SparseFA+Idx)", [6.37, 13.11, 13.27, 13.04], "#0ea5e9"),
+        ("MoE Routed GroupedMatmul", [6.23, 9.67, 9.56, 11.46], "#dc2626"),
+        ("DeepEP Dispatch + Combine", [9.94, 9.20, 8.11, 7.68], "#f59e0b"),
+        ("TP/DP Collective (HCCL)", [15.14, 7.71, 7.61, 7.12], "#8b5cf6"),
+        ("SwiGLU + Quant/Norm + Other", [15.73, 16.68, 17.30, 17.16], "#94a3b8"),
     ]
     x = np.arange(len(configs))
     bottom = np.zeros(len(configs))
     for label, vals, color in cats:
         arr = np.array(vals)
-        ax.bar(x, arr, 0.52, bottom=bottom, label=label, color=color)
+        ax.bar(x, arr, 0.56, bottom=bottom, label=label, color=color)
         for i, v in enumerate(arr):
             if v >= 5.8:
-                ax.text(x[i], bottom[i] + v / 2, f"{v:.1f}ms", ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+                ax.text(x[i], bottom[i] + v / 2, f"{v:.1f}ms", ha="center", va="center", color="white", fontsize=8.2, fontweight="bold")
         bottom += arr
     for i, tot in enumerate(bottom):
-        ax.text(x[i], tot + 1.2, f"Sum: {tot:.2f} ms", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
-    ax.set_xticks(x, configs)
+        ax.text(x[i], tot + 1.1, f"Sum: {tot:.2f} ms", ha="center", va="bottom", fontsize=9.0, fontweight="bold")
+    ax.set_xticks(x, configs, fontsize=8.6)
     ax.set_ylabel("Kernel Duration per Decode Step (ms)")
-    ax.set_title("(a) All-64-Die msprof Silicon Attribution")
-    ax.set_ylim(0, 86)
-    ax.legend(frameon=False, fontsize=8.2, loc="upper right", ncol=2)
+    ax.set_title("(a) All-64-Die msprof Silicon Attribution (4 Arms)")
+    ax.set_ylim(0, 88)
+    ax.legend(frameon=False, fontsize=8.0, loc="upper right", ncol=2)
 
-    # Panel B: EPLB-64 Waterfall at bs=64/DP (Why net gain is only -0.63 ms)
+    # Panel B: Causal Control at bs=64/DP — RED0 (4 exp/Die) vs RED64 (5 exp/Die) Delta vs EPLB OFF
     ax = axes[1]
     items = [
         "DeepEP\nDispatch",
         "DeepEP\nCombine",
         "TP/DP\nHCCL",
-        "Dense/Attn/\nOther",
-        "GroupedMatmul\n(4->5 exp/Die\n+18.5% GEMM)",
-        "Net Kernel-Sum\nDelta",
+        "GroupedMatmul\n(MoE GEMM)",
+        "Net\nKernel-Sum",
     ]
-    deltas = [-0.71, -0.81, -0.59, -0.31, +1.79, -0.63]
-    colors = ["#059669" if d < 0 else "#dc2626" for d in deltas]
-    colors[-1] = "#1e293b"
+    d_red0 = [-0.69, -0.40, -0.10, -0.11, -0.06]
+    d_red64 = [-0.71, -0.81, -0.59, +1.79, -0.63]
     x = np.arange(len(items))
+    w = 0.36
     ax.axhline(0, color="#334155", linewidth=1.0)
-    ax.bar(x, deltas, 0.56, color=colors)
-    for i, d in enumerate(deltas):
-        va = "bottom" if d >= 0 else "top"
-        off = 0.08 if d >= 0 else -0.08
-        ax.text(x[i], d + off, f"{d:+.2f} ms", ha="center", va=va, fontsize=9, fontweight="bold", color=colors[i])
-    ax.set_xticks(x, items, fontsize=8.5)
+    b0 = ax.bar(x - w / 2, d_red0, w, label="EPLB RED0 (4 exp/Die, perm-only)", color="#059669")
+    b1 = ax.bar(x + w / 2, d_red64, w, label="EPLB RED64 (5 exp/Die, +64 red.)", color="#2563eb")
+    # Highlight the redundant-expert GroupedMatmul jump in crimson
+    b1[3].set_color("#dc2626")
+    for i, (v0, v1) in enumerate(zip(d_red0, d_red64)):
+        ax.text(x[i] - w / 2, v0 + (0.07 if v0 >= 0 else -0.07), f"{v0:+.2f}",
+                ha="center", va="bottom" if v0 >= 0 else "top", fontsize=8.4, fontweight="bold", color="#047857")
+        c1 = "#dc2626" if i == 3 else "#1d4ed8"
+        ax.text(x[i] + w / 2, v1 + (0.07 if v1 >= 0 else -0.07), f"{v1:+.2f}",
+                ha="center", va="bottom" if v1 >= 0 else "top", fontsize=8.4, fontweight="bold", color=c1)
+    ax.annotate("Zero GEMM tax\nwhen 4 exp/Die", xy=(3 - w / 2, -0.11), xytext=(2.05, 0.95),
+                arrowprops=dict(arrowstyle="->", color="#047857", lw=1.1),
+                fontsize=8.0, fontweight="bold", color="#047857", ha="center")
+    ax.set_xticks(x, items, fontsize=8.6)
     ax.set_ylabel("Kernel-Sum Delta vs EPLB OFF (ms / step)")
-    ax.set_title("(b) bs=64/DP EPLB-64: Comm Win vs GEMM Overhead")
-    ax.set_ylim(-1.35, 2.35)
+    ax.set_title("(b) bs=64/DP Causal Control: RED0 vs RED64")
+    ax.set_ylim(-1.25, 2.35)
+    ax.legend(frameon=False, fontsize=8.2, loc="upper left")
 
-    fig.suptitle("P3 All-64-Die EP64 Operator Attribution: EPLB-64 Comm Savings vs Redundant-Expert GroupedMatmul Overhead", fontsize=12.0, fontweight="bold", y=1.02)
+    fig.suptitle("P3 All-64-Die EP64 Attribution: RED0 Control Isolates +1.79 ms GroupedMatmul Tax to +64 Redundant Experts", fontsize=11.8, fontweight="bold", y=1.02)
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")

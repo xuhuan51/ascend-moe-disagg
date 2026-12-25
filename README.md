@@ -28,7 +28,7 @@
 | :--- | :--- | :--- |
 | **同卡数 PD vs Non-PD 公平对照**<br>*(4N 64D & 8N 128D)* | • `8K/1K` 泊松 `1.0 qps` 生产 SLA Goodput（`8s/50ms`）提升 **`12.4×`**（`100%` 达标 vs Non-PD `<10%`）<br>• `AgentX 32K` 输出吞吐 **`3.14×–3.37×`**，`TPOT P99` 压低 **`12.7×–29.6×`**<br>• 长上下文饱和锚点：`8K/1K c=128` **`+23.7%`**、`16K/1K c=64` **`+17.6%`** | [`fair_pd_vs_nonpd_4n_8n.md`](results/fair_pd_vs_nonpd_4n_8n.md) |
 | **16 机（256D）三拓扑 SLA 矩阵**<br>*(4P12D / 8P8D 全栈 / 12P4D)* | • **`12P4D`** 统治无缓存长输入：`16K/1K c=128` **`703.4 tok/s`**（`+64.2%`），`8K/1K 1.5 qps` 突发 Arrival Goodput **`1.125 req/s`**（raw `0.496`）<br>• **`4P12D`** 统治非 MTP 长输出：`4K/4K` 至 `0.75 qps` **三档 `100%` `8s/50ms` 突发 SLA**（`751.1 tok/s`，`TPOT P99 = 47.4 ms`）<br>• **`8P8D` 全栈（`#15304`）**：`AgentX 32K` **`409/409` 完成（0 报错、194,545 输出 token）**，**`172.0 tok/s`**、`TTFT P50 = 1.32 s`、`TPOT P50 = 29.74 ms`、`Goodput 0.279 req/s`（优于 `1020s` 截尾的 12P4D/4P12D，同 409 无截尾与 `8P8D Clean` 对照待补）；`4K/4K 1.0 qps` 达 **`952.5 tok/s`**（`91.7%` 突发 SLA） | [`stage4_16n_topology_sla_and_agentx409.md`](results/stage4_16n_topology_sla_and_agentx409.md) |
-| **P3 全 64-Die `msprof` 算子归因**<br>*(Profiling 支持的 EPLB 瓶颈归因)* | • `bs=64/DP` 下 EPLB-64 将均衡度提升 `2.16×`（`0.258 → 0.556`），Kernel-Sum 实降 DeepEP+HCCL **`-2.11 ms/step`**<br>• 但受 `num_physical_experts % ep_size == 0` 约束，每 Die 物理专家 `4→5`（权重占用 `+25%`），同期 **`GroupedMatmul +1.79 ms (+18.5%)`** 抵消 **85%** 通信降幅（总 Kernel-Sum 净降 `-0.63 ms / -0.89%`；HBM 实际访存因果待 PMU 与 `REDUNDANT=0` 对照闭环）<br>• 量化锚定 **`DeepEP + HCCL = 21%–37%`** 的下一代 TBO/SBO 重叠空间 | [`p3_ep64_operator_attribution.md`](results/p3_ep64_operator_attribution.md) |
+| **P3 全 64-Die `msprof` 算子归因**<br>*(三臂受控对照实证冗余专家税)* | • `bs=64/DP` 三臂对照（`OFF #15098` vs **`RED0 #15809`** vs `RED64 #15044`）：<br>  - **`RED0` 纯重排（4 专家/Die）**：均衡度 `0.258 → 0.426`，**`GroupedMatmul` 零回归（`9.67 → 9.56 ms, -0.11 ms`）**，同时白拿走 `72%` 的 DeepEP 降幅（`-1.09 ms / -11.9%`）<br>  - **`RED64` 冗余扩展（5 专家/Die）**：均衡度 `0.556`、DeepEP+HCCL 降 `-2.11 ms`，但 **`GroupedMatmul` 跳涨 `+1.79 ms (+18.5%)`** 抵消 **85%** 通信红利（直接实证增量来自 `+64` 冗余专家扩展）<br>• 量化锚定 **`DeepEP + HCCL = 21%–37%`** 的下一代 TBO/SBO 重叠空间 | [`p3_ep64_operator_attribution.md`](results/p3_ep64_operator_attribution.md) |
 | **自研 `MLA TP-Dedup` HiCache**<br>*(上游 [PR #60873](https://github.com/sgl-project/sglang/pull/60873))* | • 锁页 Host KV 显存/内存直降 **`16×`**（`588 GB → 36.7 GB`），D2H 提速 **`3.61×`**，SDMA 恢复 `70×`<br>• `TP4 / TP8 / TP16` **21/21 byte-exact + 0 内存/HBM 泄漏**（`stress_vmpin_delta_mb = 0.0`）<br>• 750B 真实多领域非重复语料下 L2 重载提速 **`1.99×`**，MTP-3 真实平均接受长度 **`2.52`** | [`hicache_mtp_regression_1n.json`](results/hicache_mtp_regression_1n.json) |
 
 ---
@@ -110,12 +110,14 @@ flowchart LR
 
 ![P3 全 64-Die EP64 算子级硬件归因与冗余专家 GroupedMatmul 开销](docs/figures/fig13_ep64_operator_attribution_eplb_tax.png)
 
-- **L3 专家热点与 64-Die 热重排死锁根治（`#14310 / #14405`）**：
-  - `1000 passes × 75 MoE layers × 256 experts`（`38.4M` 路由样本）揭示逐层 EP Rank 偏斜达 **`7.50×–12.30×`**；通过 [`0001`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch)（`chunk=1` + per-chunk sync）与 [`0002`](patches/sglang/0002-npu-eplb-tp-prewarm.patch)（EP 组 P2P 分块预热）彻底消除跨 4 机重排死锁，75 层在线热迁移仅 `3.04–3.46 s`。
-- **P3 芯片内核归因（`#14877 / #15098 / #15044`，全 64 Die CANN `msprof`，按 75 MoE 层精确归一）**：
+- **L3 专家热点与 64-Die 热重排死锁根治（`#14310 / #14405 / #15808 / #15809`）**：
+  - `1000 passes × 75 MoE layers × 256 experts`（`38.4M` 路由样本）揭示逐层 EP Rank 偏斜达 **`7.50×–12.30×`**；通过 [`0001`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch)（`chunk=1` + 流级 `torch.npu.current_stream().synchronize()`）与 [`0002`](patches/sglang/0002-npu-eplb-tp-prewarm.patch)（TP 组对称环形偏移分块 P2P 预热）彻底消除跨 4 机重排死锁，64-Die 连续 8 轮 75 层在线热迁移零挂死（稳态 `2.67–2.92 s`，零冗余 `2.12–2.20 s`）。
+- **P3 芯片内核三臂受控归因（`#14877 / #15098 / #15809 / #15044`，全 64 Die CANN `msprof`，按 75 MoE 层精确归一）**：
   1. **中小 Batch（`bs=16/DP`）受阿姆达尔封顶**：`GroupedMatmul` 仅占全步 Kernel-Sum **`9.1%`**（`6.23 / 68.63 ms`，`Max/Mean = 1.07×`），聚合阿姆达尔上限 `+0.59% ~ +1.77%`。
-  2. **高 Batch（`bs=64/DP`）的算子级瓶颈归因**：Online EPLB-64 将均衡度翻倍（`0.258 → 0.556`）、把 64-Die `GroupedMatmul` 偏斜压窄 76%（`1.049× → 1.012×`），在 Kernel-Sum 上实降 **`DeepEP Dispatch+Combine -1.52 ms (-16.6%)`** + **`HCCL -0.59 ms (-7.6%)`** = **`-2.11 ms/step`**；但受 SGLang `num_physical_experts % ep_size == 0` 约束，EP64 最小冗余需加 `+64` 专家（每 Die `4 → 5` 物理专家，权重占用 `+25%`），同期 **`GroupedMatmul` 增加 `+1.79 ms (+18.5%)`**，抵消了 **85%** 的通信降幅（总 Kernel-Sum 净降 `-0.63 ms / -0.89%`）。
-  3. **因果归因边界**：在低算术强度 Decode 阶段，`GroupedMatmul +1.79 ms` 的最可能候选机制是额外物理专家带来的 HBM 权重访存增加与分组算子调度开销；但权重显存 `+25%` 不必然等价于每步实际 HBM 读取量 `+25%`，且 Kernel-Sum 不等于真实 Decode 关键路径耗时——严格硬件因果验证需补充 HBM PMU 访存计数、单步激活专家统计与 `REDUNDANT=0` 纯重排对照。
+  2. **高 Batch（`bs=64/DP`）三臂对照直接实证冗余专家 `GroupedMatmul` 开销**：
+     - **`RED0` 纯重排对照（`#15809`, 4 专家/Die）**：同样开启 Online EPLB 与热迁移，均衡度从 `0.258 → 0.426`（峰值 `0.494`），`DeepEP Dispatch+Combine` 实降 **`-1.09 ms (-11.9%)`**（拿到 `RED64` 通信降幅的 `72%`），而 **`GroupedMatmul` 完全零回归（`9.67 → 9.56 ms, -0.11 ms`）**。
+     - **`RED64` 冗余扩展（`#15044`, 5 专家/Die）**：受 SGLang `num_physical_experts % ep_size == 0` 约束，EP64 最小非零冗余需加 `+64` 专家（权重占用 `+25%`），进一步把均衡度推高至 `0.556`、把 `GroupedMatmul` 偏斜压窄 76%（`1.049× → 1.012×`）并实降 `DeepEP+HCCL -2.11 ms`，但 **`GroupedMatmul` 跳涨至 `11.46 ms`（较 OFF `+1.79 ms / +18.5%`，较 RED0 `+1.90 ms`）**，抵消了 **85%** 的通信降幅（净 Kernel-Sum 仅 `-0.63 ms / -0.89%`）。
+  3. **结构权衡与微架构边界**：三臂实验（`OFF / RED0 / RED64`）已直接实证 `+1.79 ms` 增量来自 `4 → 5` 冗余专家扩展（非 EPLB 机制本身），同时揭示 `RED0` 无法拆分单个超级热点专家导致 `Combine Max/Mean = 2.12×`（`RED64` 为 `1.11×`）——指明“亚 EP 粒度仅复制 Top-8~16 超级热点专家”的下一代优化方向。在 `+1.79 ms` 内部继续细分 HBM 权重读取流量 vs 分组算子调度开销（以及多流重叠下 Kernel-Sum 到墙钟关键路径的精确映射）仍需 HBM PMU 访存计数与单步激活专家数。
 
 ---
 
@@ -145,8 +147,8 @@ flowchart LR
 | 上游 PR / 补丁文件 | 目标文件 | 解决的核心问题与加固点 | 验证结果 |
 | :--- | :--- | :--- | :--- |
 | **[PR #60754](https://github.com/sgl-project/sglang/pull/60754)** | EPLB 配置校验 | 提前拦截非法 EPLB/冗余专家参数组合，避免长启动后崩溃 | 上游提交 |
-| **[PR #60808](https://github.com/sgl-project/sglang/pull/60808)**<br>[`0001-fix-npu-eplb-zerocopy-chunk1.patch`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) | `sglang/srt/eplb/expert_location_updater.py` | 零拷贝 NZ 存储视图 + `chunk=1` 与 per-chunk `torch.npu.synchronize()` 消除 CANN 9.0 64-Die 环状 `batch_isend_irecv` 死锁；优先使用 `get_moe_ep_group()` 解耦并行假设 | 初版 64-Die 5/5 层逐字节一致、75 层热迁移 `3.04–3.46s`；`c7e7ccb` 加固版已过本地 diff/单测，待真机回归 |
-| [`0002-npu-eplb-tp-prewarm.patch`](patches/sglang/0002-npu-eplb-tp-prewarm.patch) | `sglang/srt/eplb/eplb_manager.py` | 启动期在 EP 通信组上按**对称环形偏移分块（`≤32` offsets/batch）**预热 HCCL P2P 传输，保证每块 send/recv 严格对称防死锁并限制 EP128+ 显存峰值 | 初版 64-Die 多次热迁移零超时；`c7e7ccb` 非对称分块死锁已通过 `#15445` 检出并修复为对称环形偏移分块（过对称性单测），待真机复跑 |
+| **[PR #60808](https://github.com/sgl-project/sglang/pull/60808)**<br>[`0001-fix-npu-eplb-zerocopy-chunk1.patch`](patches/sglang/0001-fix-npu-eplb-zerocopy-chunk1.patch) | `sglang/srt/eplb/expert_location_updater.py` | 零拷贝 NZ 存储视图 + `chunk=1` 与 per-chunk 流级 `torch.npu.current_stream().synchronize()` 消除 CANN 9.0 64-Die 环状 `batch_isend_irecv` 死锁；保留 `get_tp_group()` 避免 CANN 9.0 ACLGraph `507035` 污染 | **最新版真机全过（`#15808 / #15809`）**：64-Die 连续 **8 轮 75 层在线热迁移零挂死**（稳态 `2.67–2.92s`，`99/99` Strict OK）+ `RED0` 3 轮（`2.12–2.20s`）；64-Die 5/5 层逐字节一致 |
+| [`0002-npu-eplb-tp-prewarm.patch`](patches/sglang/0002-npu-eplb-tp-prewarm.patch) | `sglang/srt/eplb/eplb_manager.py` | 启动期在 `tp_group` 上按**对称环形偏移分块（`≤32` offsets/batch）**预热 HCCL P2P 传输，保证每块 send/recv 严格对称防死锁、限制 EP128+ 显存峰值并兼容 CANN 9.0 ACLGraph | **最新版真机全过（`#15808 / #15809`）**：修复 `#15445` 非对称分块死锁及 `#15797/#15803` `moe_ep_group` ACLGraph `507035` 后，64-Die 启动预热 `29.2–30.8s` + ACLGraph 捕获 100% 通过 |
 | **[PR #60873](https://github.com/sgl-project/sglang/pull/60873)**<br>[`0003-npu-hicache-mla-tp-dedup-broadcast.patch`](patches/sglang/0003-npu-hicache-mla-tp-dedup-broadcast.patch) | `sglang/srt/mem_cache/pool_host/mla.py` | Rank 0 独占锁页 Host KV（`16×` 省内存）+ 复用 `attn_tp` HCCS 分块广播 + `dim=0` 展平防 3.2 GB 转置 OOM + MTP draft buffer + `__init__` 预分配与页连续/dtype 校验 | **加固版真机全过（`#15444`）**：`TP4/TP8/TP16` **21/21 byte-exact**、`stress_vmpin/hbm_delta_mb = 0.0` + 750B 3-Arm E2E & `32766` 边界全过 |
 
 ---
@@ -160,7 +162,7 @@ flowchart LR
 3. **Stage 4 变量控制与 AgentX 截尾透明披露**：
    - `8P8D Full-Stack`（`#15150 / #15304`）同时开启 `HiCache + MLA TP-Dedup + EPLB-64 + MTP-3`，与 `4P12D / 12P4D Clean` 属于**全栈配置对比**而非纯 P/D 配比单变量对照；且早期 `realistic` 语料按 `1.3 tok/word` 估算使 `8P8D` 实际输入长了 `+17.4%`（脚本现已校准为 `1.53 tok/word` 并支持 `--tokenizer-path` 精确截断）。验证纯 P/D 配比效应需补跑 **`8P8D Clean Baseline`**。
    - `AgentX 32K` 中 `4P12D`（`233/409`）与 `12P4D`（`279/409`）受 `1,020 s` 停止发包上限截尾，故现结果证明 `8P8D` 全栈在本次实测中显著更优，但不作为同 409 无截尾条件下的确定性倍数结论。
-4. **P3 `msprof` 归因口径与因果边界**：步数归一严格按 `MoeLowLatencyDispatchV2 ÷ 75`（回退 `SparseFlashAttention ÷ 78`）并对 `communication_statistic` 去重；`kernel-sum` 受多流重叠影响**不等于**真实 Decode Step 关键路径耗时，聚合 `op_statistic.csv` 跨层 `Max/Mean` 属于 Jensen 下界；冗余专家引发 `GroupedMatmul +1.79 ms` 的 HBM 带宽假说有待 PMU 访存计数、激活专家统计与 `REDUNDANT=0` 纯重排对照完成因果闭环。
+4. **P3 `msprof` 归因口径与因果边界**：步数归一严格按 `MoeLowLatencyDispatchV2 ÷ 75`（回退 `SparseFlashAttention ÷ 78`）并对 `communication_statistic` 去重；`kernel-sum` 受多流重叠影响**不等于**真实 Decode Step 关键路径耗时，聚合 `op_statistic.csv` 跨层 `Max/Mean` 属于 Jensen 下界；`#15809`（`REDUNDANT=0`）三臂对照已直接实证 `+1.79 ms` `GroupedMatmul` 增量由 `4 → 5` 冗余专家扩展引入，其内部 HBM 访存流量 vs 算子调度开销拆分仍待 PMU 访存计数与单步激活专家统计进一步量化。
 
 ---
 
@@ -235,9 +237,10 @@ python scripts/analysis/plot_v1_hardened_charts.py --docs-dir docs/figures --res
 
 ### 6.2 下一阶段演进路线与待补真机闭环清单
 
-- [ ] **P0 真机对照闭环（`8P8D Clean Baseline` + 无截尾 `AgentX 409/409` + 逐请求日志归档）**：在相同优化配置与 `--tokenizer-path` 精确输入长度下补测 `8P8D Clean`，并统一 `AGENTX_MAX_DURATION_S=7200` 跑完 `4P12D / 8P8D Clean / 12P4D / 8P8D Full-Stack` 完整 `409/409` 请求且归档脱敏 `responses.jsonl`。
-- [ ] **P1 长窗口稳态 SLA Goodput 与 `c7e7ccb` 最新补丁真机回归**：执行 `dispatch_window_s >= 3×E2E_P50` 的长时 Poisson 稳态扫描，并在真机复跑加固后的 `0001/0002/0003` 补丁回归（`bench_hicache_regression_1n.sbatch` + 4N EP64 EPLB）。
-- [ ] **零冗余纯重排 Online EPLB（`REDUNDANT=0`）+ HBM PMU 因果闭环**：采集实际 HBM 访存计数与单步激活专家数，并通过 `REDUNDANT=0` 纯重排对照验证是否能在不引发 `GroupedMatmul +1.79 ms` 的前提下吃下 `-2.11 ms` DeepEP+HCCL 收益。
+- [x] **全套最新补丁（`0001 / 0002 / 0003`）真机回归闭环**：`#15444`（`0003` 21/21 byte-exact + 750B E2E）与 `#15808 / #15809`（`0001` 流级同步 + `0002` 对称环形 prewarm，64-Die 连续 8 轮 + 3 轮在线热迁移零挂死）全部通过。
+- [x] **零冗余纯重排 Online EPLB（`REDUNDANT=0`）对照实证（`#15809`）**：三臂对照（`OFF / RED0 / RED64`）实证 `RED0` 零 `GroupedMatmul` 回归（`9.67 → 9.56 ms`）并拿走 `72%` DeepEP 通信收益（`-1.09 ms`），锁定 `+1.79 ms` 增量因果归属 `+64` 冗余专家扩展；后续可补充 HBM PMU 计数细拆内部微架构成分。
+- [ ] **P0 16 机真机对照闭环（`8P8D Clean Baseline` + 无截尾 `AgentX 409/409`）**：待 16 机空闲时，在相同优化配置与 `--tokenizer-path` 精确输入长度下补测 `8P8D Clean`，并统一 `AGENTX_MAX_DURATION_S=7200` 跑完 `4P12D / 8P8D Clean / 12P4D` 完整 `409/409` 请求且归档脱敏 `responses.jsonl`。
+- [ ] **P1 长窗口稳态 SLA Goodput 扫描**：执行 `dispatch_window_s >= 3×E2E_P50` 的长时 Poisson 稳态到达率压测。
 - [ ] **EP64 Decode TBO / SBO 计算通信重叠（#1 收益点）**：覆盖占 Decode 步长 **`21%–37%`** 的 `DeepEP Dispatch/Combine` 与 `TP/DP HCCL` 通信耗时。
 - [ ] **无缓存长输入下的 MTP 退化治理**：探索按前缀命中率/输入长度路由分流（无缓存长输入走无 MTP 池，多轮 Agent 与长输出走 MTP 池）或 Decode-only Draft 初始化。
 - [ ] **面向生产流量的动态 P/D 弹性池化**：基于 L2 `num_queue_reqs` / `prefill_inflight_queue_reqs` 实现细粒度 P/D 角色弹性扩缩容，打破静态配比边界。

@@ -428,6 +428,220 @@
     "est_steps_source": "deepep_75_moe_layers"
   },
   {
+    "label": "EP64_bs64_EPLB_RED0",
+    "dies": 64,
+    "est_steps_median": 4.0,
+    "step_kernel_sum_mean_ms": 70.495,
+    "step_kernel_sum_max_ms": 72.619,
+    "categories": {
+      "Dense / MLA / Shared Q-MatMul": {
+        "min_ms": 12.934,
+        "mean_ms": 14.652,
+        "p90_ms": 15.659,
+        "max_ms": 16.726,
+        "max_over_mean": 1.142,
+        "share_pct": 20.78
+      },
+      "Attention (MLA / FIA / Indexer)": {
+        "min_ms": 12.977,
+        "mean_ms": 13.271,
+        "p90_ms": 13.407,
+        "max_ms": 13.478,
+        "max_over_mean": 1.016,
+        "share_pct": 18.83
+      },
+      "MoE Routed GEMM (GroupedMatmul)": {
+        "min_ms": 5.559,
+        "mean_ms": 9.557,
+        "p90_ms": 10.376,
+        "max_ms": 10.596,
+        "max_over_mean": 1.109,
+        "share_pct": 13.56
+      },
+      "Memory / Layout / Other": {
+        "min_ms": 8.192,
+        "mean_ms": 8.678,
+        "p90_ms": 8.919,
+        "max_ms": 9.088,
+        "max_over_mean": 1.047,
+        "share_pct": 12.31
+      },
+      "TP/DP Collective (HCCL)": {
+        "min_ms": 6.748,
+        "mean_ms": 7.61,
+        "p90_ms": 8.01,
+        "max_ms": 8.556,
+        "max_over_mean": 1.124,
+        "share_pct": 10.79
+      },
+      "DeepEP All2All Dispatch": {
+        "min_ms": 4.323,
+        "mean_ms": 4.628,
+        "p90_ms": 4.991,
+        "max_ms": 5.043,
+        "max_over_mean": 1.09,
+        "share_pct": 6.57
+      },
+      "MoE SwiGLU Activation": {
+        "min_ms": 4.169,
+        "mean_ms": 4.463,
+        "p90_ms": 4.801,
+        "max_ms": 4.955,
+        "max_over_mean": 1.11,
+        "share_pct": 6.33
+      },
+      "Quant / Norm / Routing": {
+        "min_ms": 3.938,
+        "mean_ms": 4.158,
+        "p90_ms": 4.294,
+        "max_ms": 4.372,
+        "max_over_mean": 1.052,
+        "share_pct": 5.9
+      },
+      "DeepEP All2All Combine": {
+        "min_ms": 2.338,
+        "mean_ms": 3.478,
+        "p90_ms": 5.261,
+        "max_ms": 7.385,
+        "max_over_mean": 2.123,
+        "share_pct": 4.93
+      }
+    },
+    "top_ops": {
+      "QuantBatchMatmulV3": {
+        "min_ms": 9.402,
+        "mean_ms": 11.099,
+        "p90_ms": 12.139,
+        "max_ms": 13.186,
+        "max_over_mean": 1.188,
+        "share_pct": 15.74
+      },
+      "SparseFlashAttention": {
+        "min_ms": 9.994,
+        "mean_ms": 10.264,
+        "p90_ms": 10.386,
+        "max_ms": 10.401,
+        "max_over_mean": 1.013,
+        "share_pct": 14.56
+      },
+      "GroupedMatmul": {
+        "min_ms": 5.559,
+        "mean_ms": 9.557,
+        "p90_ms": 10.376,
+        "max_ms": 10.596,
+        "max_over_mean": 1.109,
+        "share_pct": 13.56
+      },
+      "MoeLowLatencyDispatchV2": {
+        "min_ms": 4.323,
+        "mean_ms": 4.628,
+        "p90_ms": 4.991,
+        "max_ms": 5.043,
+        "max_over_mean": 1.09,
+        "share_pct": 6.57
+      },
+      "SwiGlu": {
+        "min_ms": 3.266,
+        "mean_ms": 3.572,
+        "p90_ms": 3.923,
+        "max_ms": 4.013,
+        "max_over_mean": 1.123,
+        "share_pct": 5.07
+      },
+      "MoeLowLatencyCombineV2": {
+        "min_ms": 2.338,
+        "mean_ms": 3.478,
+        "p90_ms": 5.261,
+        "max_ms": 7.385,
+        "max_over_mean": 2.123,
+        "share_pct": 4.93
+      },
+      "hcom_allGather_": {
+        "min_ms": 2.729,
+        "mean_ms": 3.302,
+        "p90_ms": 3.722,
+        "max_ms": 3.757,
+        "max_over_mean": 1.138,
+        "share_pct": 4.68
+      },
+      "ScatterNdUpdate": {
+        "min_ms": 2.8,
+        "mean_ms": 3.175,
+        "p90_ms": 3.383,
+        "max_ms": 3.554,
+        "max_over_mean": 1.119,
+        "share_pct": 4.5
+      },
+      "DynamicQuant": {
+        "min_ms": 2.514,
+        "mean_ms": 2.692,
+        "p90_ms": 2.828,
+        "max_ms": 2.904,
+        "max_over_mean": 1.079,
+        "share_pct": 3.82
+      },
+      "hcom_reduceScatter_": {
+        "min_ms": 1.581,
+        "mean_ms": 2.005,
+        "p90_ms": 2.246,
+        "max_ms": 2.484,
+        "max_over_mean": 1.239,
+        "share_pct": 2.84
+      },
+      "MatMulV2": {
+        "min_ms": 1.413,
+        "mean_ms": 1.472,
+        "p90_ms": 1.505,
+        "max_ms": 1.52,
+        "max_over_mean": 1.032,
+        "share_pct": 2.09
+      },
+      "allgatherAicpuKernel": {
+        "min_ms": 1.257,
+        "mean_ms": 1.316,
+        "p90_ms": 1.368,
+        "max_ms": 1.409,
+        "max_over_mean": 1.07,
+        "share_pct": 1.87
+      },
+      "Cast": {
+        "min_ms": 1.244,
+        "mean_ms": 1.291,
+        "p90_ms": 1.322,
+        "max_ms": 1.334,
+        "max_over_mean": 1.033,
+        "share_pct": 1.83
+      },
+      "Transpose": {
+        "min_ms": 0.933,
+        "mean_ms": 1.007,
+        "p90_ms": 1.037,
+        "max_ms": 1.065,
+        "max_over_mean": 1.058,
+        "share_pct": 1.43
+      },
+      "fused_split_qk_norm_kernel_0": {
+        "min_ms": 0.897,
+        "mean_ms": 1.005,
+        "p90_ms": 1.08,
+        "max_ms": 1.109,
+        "max_over_mean": 1.104,
+        "share_pct": 1.43
+      }
+    },
+    "amdahl_eplb_model": {
+      "routed_gemm_share_pct": 13.56,
+      "routed_gemm_max_over_mean": 1.109,
+      "deepep_comm_total_share_pct": 11.5,
+      "swiglu_share_pct": 6.33,
+      "conservative_eplb_ceiling_pct": 1.35,
+      "upper_bound_eplb_ceiling_pct": 4.79
+    },
+    "moe_layers": 75,
+    "total_layers": 78,
+    "est_steps_source": "deepep_75_moe_layers"
+  },
+  {
     "label": "EP64_bs64_EPLB_ON",
     "dies": 64,
     "est_steps_median": 4.0,
