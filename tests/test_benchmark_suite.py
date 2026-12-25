@@ -1375,6 +1375,189 @@ class TestInfraAuditRemediations(unittest.TestCase):
             self.assertEqual(res_fb["est_steps_source"], "attention_78_total_layers")
             self.assertAlmostEqual(res_fb["step_kernel_sum_mean_ms"], 10.0, places=3)
 
+    def test_strict_ok_all_truncated_zero_sla_no_fallback(self):
+        """Regression for P0-1: 0/1 Strict OK (1 truncated) must yield 0% SLA and None latencies, never fallback to http_ok."""
+        # 1) Direct check on run_2p2d_suite.summarize_rows
+        trunc_rows = [
+            {
+                "request_id": "t-0",
+                "ok": True,
+                "prompt_tokens_actual": 8192,
+                "output_tokens_expected": 1024,
+                "output_tokens_actual": 32,
+                "ttft_s": 1.0,
+                "tpot_s": 0.030,
+                "e2e_s": 2.0,
+            }
+        ]
+        st_live = self.mod.summarize_rows(trunc_rows, 10.0, target_requests=1)
+        self.assertEqual(st_live["success_count"], 1)
+        self.assertEqual(st_live["strict_ok_count"], 0)
+        self.assertEqual(st_live["truncated_count"], 1)
+        self.assertEqual(st_live["output_tok_per_s"], 0.0)
+        self.assertEqual(st_live["req_per_s"], 0.0)
+        self.assertEqual(st_live["sla_pass_rate_2s_50ms"], 0.0)
+        self.assertEqual(st_live["sla_pass_rate_8s_50ms"], 0.0)
+        self.assertEqual(st_live["goodput_8s_50ms_req_per_s"], 0.0)
+        self.assertIsNone(st_live["ttft_p50_s"])
+        self.assertIsNone(st_live["tpot_p50_ms"])
+
+        # 2) Post-hoc check on summarize_runs.py with stale http-ok summary.json + truncated raw rows
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rd = tmp_path / "run_trunc"
+            (rd / "meta").mkdir(parents=True)
+            (rd / "meta" / "config.json").write_text(
+                json.dumps({"job_id": "30001", "group": "trunc_test", "topology": "4P + 1xEP64", "prefill_nodes": ["p1", "p2", "p3", "p4"], "decode_nodes": ["d0", "d1", "d2", "d3"]}),
+                encoding="utf-8",
+            )
+            sdir = rd / "bench" / "rate_A1_8k1k_qps1"
+            sdir.mkdir(parents=True)
+            (sdir / "requests_raw.jsonl").write_text(json.dumps(trunc_rows[0]) + "\n", encoding="utf-8")
+            (sdir / "summary.json").write_text(
+                json.dumps({
+                    "stage": "rate_A1_8k1k_qps1",
+                    "mode": "rate_sweep",
+                    "target_qps": 1.0,
+                    "effective_arrival_qps": 1.0,
+                    "steady_goodput_8s_50ms_req_per_s": 1.0,  # stale un-audited value
+                    "num_requests": 1,
+                    "stats": {
+                        "total_requests": 1,
+                        "success_count": 1,
+                        "wall_seconds": 10.0,
+                        "output_tok_per_s": 3.2,
+                        "ttft_p50_s": 1.0,
+                        "tpot_p50_ms": 30.0,
+                        "sla_pass_rate_8s_50ms": 1.0,
+                    },
+                }),
+                encoding="utf-8",
+            )
+            out_md = tmp_path / "out.md"
+            out_json = tmp_path / "out.json"
+            res = subprocess.run(
+                [sys.executable, str(SUMMARIZE_PATH), "--runs", str(rd), "--out-md", str(out_md), "--out-json", str(out_json)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            st = json.loads(out_json.read_text(encoding="utf-8"))["stages"][0]
+            self.assertEqual(st["http_ok"], 1)
+            self.assertEqual(st["strict_ok"], 0)
+            self.assertEqual(st["strict_ok_source"], "raw_rows")
+            self.assertEqual(st["truncated"], 1)
+            self.assertEqual(st["out_tps"], 0.0)
+            self.assertEqual(st["req_per_s"], 0.0)
+            self.assertEqual(st["sla_pass_rate_2s_50ms"], 0.0)
+            self.assertEqual(st["sla_pass_rate_8s_50ms"], 0.0)
+            self.assertEqual(st["sla_goodput_primary"], 0.0)
+            self.assertEqual(st["sla_goodput_8s_50ms"], 0.0)
+            self.assertEqual(st["steady_goodput_8s_50ms"], 0.0)
+            self.assertIsNone(st["ttft_p50_s"])
+            self.assertIsNone(st["tpot_p50_ms"])
+
+    def test_missing_raw_rows_unverified_strict_ok_and_censored_agentx(self):
+        """Regression for P0-1 & P0-2: missing raw logs must not fabricate strict_ok=http_ok; censored AgentX uses target_requests."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rd = tmp_path / "run_audit"
+            (rd / "meta").mkdir(parents=True)
+            (rd / "meta" / "config.json").write_text(
+                json.dumps({"job_id": "30002", "group": "audit_test", "topology": "4P + 1xEP64", "prefill_nodes": ["p1", "p2", "p3", "p4"], "decode_nodes": ["d0", "d1", "d2", "d3"]}),
+                encoding="utf-8",
+            )
+            # Case A: legacy summary without raw rows -> strict_ok must be None (unverified)
+            s_missing = rd / "bench" / "anchor_A1_8k1k_c64"
+            s_missing.mkdir(parents=True)
+            (s_missing / "summary.json").write_text(
+                json.dumps({
+                    "stage": "anchor_A1_8k1k",
+                    "num_requests": 64,
+                    "stats": {
+                        "total_requests": 64,
+                        "success_count": 64,
+                        "wall_seconds": 100.0,
+                        "output_tok_per_s": 650.0,
+                        "req_per_s": 0.64,
+                    },
+                }),
+                encoding="utf-8",
+            )
+            # Case B: censored AgentX with 1 empty output + 1 valid output out of target_requests=10
+            s_agx = rd / "bench" / "agentx_replay"
+            s_agx.mkdir(parents=True)
+            agx_rows = [
+                {"request_id": "a0", "ok": True, "output_tokens_actual": 0, "ttft_s": 1.0, "tpot_s": 0.030},
+                {"request_id": "a1", "ok": True, "output_tokens_actual": 200, "output_tokens_expected": 200, "ttft_s": 1.5, "tpot_s": 0.035},
+            ]
+            (s_agx / "responses.jsonl").write_text("\n".join(json.dumps(r) for r in agx_rows) + "\n", encoding="utf-8")
+            (s_agx / "summary.json").write_text(
+                json.dumps({
+                    "stage": "agentx_replay",
+                    "target_requests": 10,
+                    "hard_timed_out": True,
+                    "stats": {"total_requests": 2, "success_count": 2, "wall_seconds": 1020.0},
+                }),
+                encoding="utf-8",
+            )
+
+            out_md = tmp_path / "out.md"
+            out_json = tmp_path / "out.json"
+            res = subprocess.run(
+                [sys.executable, str(SUMMARIZE_PATH), "--runs", str(rd), "--out-md", str(out_md), "--out-json", str(out_json)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            stages = {s["stage"]: s for s in json.loads(out_json.read_text(encoding="utf-8"))["stages"]}
+            md_text = out_md.read_text(encoding="utf-8")
+
+            s_a1 = stages["anchor_A1_8k1k_c64"]
+            self.assertIsNone(s_a1["strict_ok"])
+            self.assertIsNone(s_a1["truncated"])
+            self.assertEqual(s_a1["http_ok"], 64)
+            self.assertEqual(s_a1["strict_ok_source"], "unverified_missing_raw")
+            self.assertIn("unverified (http=64/64)", md_text)
+
+            s_ax = stages["agentx_replay"]
+            self.assertTrue(s_ax["censored"])
+            self.assertEqual(s_ax["total_requests"], 10)
+            self.assertEqual(s_ax["completed_requests"], 2)
+            self.assertEqual(s_ax["http_ok"], 2)
+            self.assertEqual(s_ax["strict_ok"], 1)
+            self.assertEqual(s_ax["empty_output"], 1)
+            self.assertAlmostEqual(s_ax["sla_pass_rate_8s_50ms"], 0.1, places=4)
+            self.assertIn("(**CENSORED**)", md_text)
+
+    def test_eplb_prewarm_ring_offset_chunking_is_symmetric_and_complete(self):
+        """Regression for 0002 patch (#15445 deadlock): every P2P prewarm chunk must have matched send/recv pairs."""
+        patch_txt = (REPO_ROOT / "patches" / "sglang" / "0002-npu-eplb-tp-prewarm.patch").read_text(encoding="utf-8")
+        self.assertIn("ranks[(me + d) % world_size]", patch_txt)
+        self.assertIn("ranks[(me - d) % world_size]", patch_txt)
+        self.assertNotIn("peers[c0 : c0 + peer_chunk_size]", patch_txt)
+
+        # Simulate the exact chunk schedule across EP4 / EP16 / EP32 / EP64 / EP128 (including non-zero rank offsets)
+        peer_chunk_size = 32
+        for world_size, offset in ((4, 0), (16, 0), (32, 0), (64, 0), (64, 64), (128, 0)):
+            ranks = [offset + i for i in range(world_size)]
+            all_pairs = set()
+            for d0 in range(1, world_size, peer_chunk_size):
+                chunk_sends = set()
+                chunk_recvs = set()
+                for me, r in enumerate(ranks):
+                    for d in range(d0, min(world_size, d0 + peer_chunk_size)):
+                        dst = ranks[(me + d) % world_size]
+                        src = ranks[(me - d) % world_size]
+                        self.assertNotEqual(r, dst)
+                        self.assertNotEqual(r, src)
+                        chunk_sends.add((r, dst))
+                        chunk_recvs.add((src, r))
+                self.assertEqual(chunk_sends, chunk_recvs, f"Asymmetric P2P chunk deadlock for world_size={world_size} d0={d0}")
+                self.assertTrue(all_pairs.isdisjoint(chunk_sends), "Duplicate P2P pair across chunks")
+                all_pairs |= chunk_sends
+            self.assertEqual(len(all_pairs), world_size * (world_size - 1))
+
 
 if __name__ == "__main__":
     unittest.main()

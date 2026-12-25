@@ -1,6 +1,6 @@
 --- patches/sglang/eplb_manager.py.orig	2026-12-23 11:53:00.506379999 +0800
 +++ patches/sglang/eplb_manager.py	2026-12-23 12:42:45.646547291 +0800
-@@ -65,12 +65,61 @@
+@@ -65,12 +65,66 @@
          if not get_global_expert_distribution_recorder().recording:
              get_global_expert_distribution_recorder().start_record()
  
@@ -28,23 +28,28 @@
 +            return
 +        t0 = _time.monotonic()
 +        # Backport of upstream hardware_backend/npu/eplb.py prewarm_eplb_communication():
-+        # Warm EP P2P transports in bounded peer chunks (<=32 peers/batch) so EP128+
-+        # avoids excessive recv HBM spikes and CANN 9.0 multi-peer cyclic deadlocks.
-+        peers = [p for p in ep_group.ranks if p != ep_group.rank]
++        # Warm EP P2P transports in bounded ring-offset chunks (<=32 offsets/batch) so
++        # every chunk has strictly symmetric isend/irecv pairs across all ranks (deadlock-free)
++        # while keeping recv HBM bounded at <=128 MiB even for EP128+.
++        ranks = list(ep_group.ranks)
++        world_size = len(ranks)
++        me = ranks.index(ep_group.rank)
 +        peer_chunk_size = 32
 +        send = torch.empty(4 << 20, dtype=torch.uint8, device="npu")
 +        recv = torch.empty(
-+            (min(len(peers), peer_chunk_size), send.numel()),
++            (min(world_size - 1, peer_chunk_size), send.numel()),
 +            dtype=send.dtype,
 +            device=send.device,
 +        )
-+        for c0 in range(0, len(peers), peer_chunk_size):
++        for d0 in range(1, world_size, peer_chunk_size):
 +            ops = []
-+            for slot, peer in enumerate(peers[c0 : c0 + peer_chunk_size]):
++            for slot, d in enumerate(range(d0, min(world_size, d0 + peer_chunk_size))):
++                dst = ranks[(me + d) % world_size]
++                src = ranks[(me - d) % world_size]
 +                ops.extend(
 +                    [
-+                        _dist.P2POp(_dist.isend, send, peer, group=group),
-+                        _dist.P2POp(_dist.irecv, recv[slot], peer, group=group),
++                        _dist.P2POp(_dist.isend, send, dst, group=group),
++                        _dist.P2POp(_dist.irecv, recv[slot], src, group=group),
 +                    ]
 +                )
 +            for work in _dist.batch_isend_irecv(ops):

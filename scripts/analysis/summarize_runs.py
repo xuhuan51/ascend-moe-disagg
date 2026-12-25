@@ -409,16 +409,23 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         raw_rows = data["rows"]
 
     wall_s = float(st.get("wall_seconds") or 0.0)
-    total_reqs = len(raw_rows) if raw_rows else int(st.get("total_requests") or 0)
+    target_reqs = int(data.get("target_requests") or data.get("num_requests") or 0)
+    observed_reqs = len(raw_rows) if raw_rows else int(st.get("completed_requests") or st.get("total_requests") or 0)
+    total_reqs = max(target_reqs, observed_reqs) if target_reqs > 0 else observed_reqs
+    censored = bool(data.get("censored") or data.get("hard_timed_out") or (target_reqs > 0 and observed_reqs < target_reqs))
     http_ok_rows = [r for r in raw_rows if r.get("ok")]
 
-    # Strict OK: HTTP ok AND output_tokens_actual >= expected (allow 1 token tolerance for EOS/tokenizer edge)
+    # Strict OK: HTTP ok AND non-empty AND output_tokens_actual >= expected - 1 (1 token EOS/tokenizer tolerance)
     strict_ok_rows = []
     truncated_count = 0
+    empty_output_count = 0
     for r in http_ok_rows:
         exp_out = r.get("output_tokens_expected")
         act_out = int(r.get("output_tokens_actual") or 0)
-        if exp_out is not None and stage != "smoke" and act_out < max(1, int(exp_out) - 1):
+        if stage != "smoke" and act_out <= 0:
+            empty_output_count += 1
+            truncated_count += 1
+        elif exp_out is not None and stage != "smoke" and act_out < max(1, int(exp_out) - 1):
             truncated_count += 1
         else:
             strict_ok_rows.append(r)
@@ -432,14 +439,17 @@ def audit_stage(sf: Path, topo: dict) -> dict:
     spec_rate_vals = []
 
     if raw_rows:
+        strict_ok_source = "raw_rows"
         http_ok = len(http_ok_rows)
         strict_ok = len(strict_ok_rows)
-        src = strict_ok_rows if strict_ok_rows else http_ok_rows
+        # Never fall back to http_ok_rows when strict_ok_rows is empty:
+        # 0 strict-OK requests must yield 0% SLA pass rate, 0 goodput, 0 out_tps, and None latencies.
+        src = strict_ok_rows
         ttfts = [float(r["ttft_s"]) for r in src if r.get("ttft_s") is not None]
         tpots_ms = [float(r["tpot_s"]) * 1000.0 for r in src if r.get("tpot_s") is not None]
         total_out = sum(int(r.get("output_tokens_actual") or 0) for r in src)
-        out_tps = (total_out / wall_s) if wall_s > 0 else float(st.get("output_tok_per_s") or 0.0)
-        req_s = (len(src) / wall_s) if wall_s > 0 else float(st.get("req_per_s") or 0.0)
+        out_tps = (total_out / wall_s) if wall_s > 0 else 0.0
+        req_s = (len(src) / wall_s) if wall_s > 0 else 0.0
 
         def _count_sla(ttft_limit_s: float, tpot_limit_s: float) -> int:
             return sum(
@@ -471,9 +481,29 @@ def audit_stage(sf: Path, topo: dict) -> dict:
                 spec_len_vals.append(float(sal))
             if sar is not None:
                 spec_rate_vals.append(float(sar))
+
+        ttft_mean = mean_val(ttfts)
+        ttft_p50 = percentile(ttfts, 50)
+        ttft_p90 = percentile(ttfts, 90)
+        ttft_p99 = percentile(ttfts, 99)
+
+        tpot_mean = mean_val(tpots_ms)
+        tpot_p50 = percentile(tpots_ms, 50)
+        tpot_p90 = percentile(tpots_ms, 90)
+        tpot_p99 = percentile(tpots_ms, 99)
     else:
         http_ok = int(st.get("success_count") or 0)
-        strict_ok = http_ok
+        # Never fabricate strict_ok = http_ok when raw per-request rows are absent.
+        if st.get("strict_ok_count") is not None:
+            strict_ok_source = "summary_stats"
+            strict_ok = int(st["strict_ok_count"])
+            truncated_count = int(st.get("truncated_count") or 0)
+            empty_output_count = int(st.get("empty_output_count") or 0)
+        else:
+            strict_ok_source = "unverified_missing_raw"
+            strict_ok = None
+            truncated_count = None
+            empty_output_count = None
         ttfts = []
         tpots_ms = []
         out_tps = float(st.get("output_tok_per_s") or 0.0)
@@ -487,15 +517,15 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         sla_pass_rate_2s_50 = st.get("sla_pass_rate_2s_50ms")
         sla_pass_rate_8s_50 = st.get("sla_pass_rate_8s_50ms")
 
-    ttft_mean = mean_val(ttfts)
-    ttft_p50 = percentile(ttfts, 50) if ttfts else st.get("ttft_p50_s")
-    ttft_p90 = percentile(ttfts, 90) if ttfts else st.get("ttft_p95_s")
-    ttft_p99 = percentile(ttfts, 99) if ttfts else st.get("ttft_p99_s")
+        ttft_mean = None
+        ttft_p50 = st.get("ttft_p50_s")
+        ttft_p90 = st.get("ttft_p95_s")
+        ttft_p99 = st.get("ttft_p99_s")
 
-    tpot_mean = mean_val(tpots_ms)
-    tpot_p50 = percentile(tpots_ms, 50) if tpots_ms else st.get("tpot_p50_ms")
-    tpot_p90 = percentile(tpots_ms, 90) if tpots_ms else st.get("tpot_p95_ms")
-    tpot_p99 = percentile(tpots_ms, 99) if tpots_ms else st.get("tpot_p99_ms")
+        tpot_mean = None
+        tpot_p50 = st.get("tpot_p50_ms")
+        tpot_p90 = st.get("tpot_p95_ms")
+        tpot_p99 = st.get("tpot_p99_ms")
 
     avg_acc_len = mean_val(spec_len_vals)
     avg_acc_rate = mean_val(spec_rate_vals)
@@ -504,16 +534,19 @@ def audit_stage(sf: Path, topo: dict) -> dict:
     eff_arr_qps = data.get("effective_arrival_qps", st.get("effective_arrival_qps"))
     if eff_arr_qps is None and data.get("mode") == "rate_sweep" and target_qps:
         eff_arr_qps = float(target_qps)
-    steady_gp_8s_50 = data.get("steady_goodput_8s_50ms_req_per_s", st.get("steady_goodput_8s_50ms_req_per_s"))
-    if steady_gp_8s_50 is None and eff_arr_qps is not None and sla_pass_rate_8s_50 is not None:
-        steady_gp_8s_50 = float(eff_arr_qps) * float(sla_pass_rate_8s_50)
-    steady_gp_2s_50 = data.get("steady_goodput_2s_50ms_req_per_s", st.get("steady_goodput_2s_50ms_req_per_s"))
-    if steady_gp_2s_50 is None and eff_arr_qps is not None and sla_pass_rate_2s_50 is not None:
-        steady_gp_2s_50 = float(eff_arr_qps) * float(sla_pass_rate_2s_50)
-    in_tok_actual_vals = [int(r["prompt_tokens_actual"]) for r in (strict_ok_rows or http_ok_rows) if r.get("prompt_tokens_actual") is not None]
-    mean_in_actual = mean_val(in_tok_actual_vals)
-    if mean_in_actual is None and st.get("total_input_tokens") and http_ok > 0:
-        mean_in_actual = float(st["total_input_tokens"]) / float(http_ok)
+    if raw_rows:
+        steady_gp_8s_50 = (float(eff_arr_qps) * float(sla_pass_rate_8s_50)) if (eff_arr_qps is not None and sla_pass_rate_8s_50 is not None) else None
+        steady_gp_2s_50 = (float(eff_arr_qps) * float(sla_pass_rate_2s_50)) if (eff_arr_qps is not None and sla_pass_rate_2s_50 is not None) else None
+        in_tok_actual_vals = [int(r["prompt_tokens_actual"]) for r in strict_ok_rows if r.get("prompt_tokens_actual") is not None]
+        mean_in_actual = mean_val(in_tok_actual_vals)
+    else:
+        steady_gp_8s_50 = data.get("steady_goodput_8s_50ms_req_per_s", st.get("steady_goodput_8s_50ms_req_per_s"))
+        if steady_gp_8s_50 is None and eff_arr_qps is not None and sla_pass_rate_8s_50 is not None:
+            steady_gp_8s_50 = float(eff_arr_qps) * float(sla_pass_rate_8s_50)
+        steady_gp_2s_50 = data.get("steady_goodput_2s_50ms_req_per_s", st.get("steady_goodput_2s_50ms_req_per_s"))
+        if steady_gp_2s_50 is None and eff_arr_qps is not None and sla_pass_rate_2s_50 is not None:
+            steady_gp_2s_50 = float(eff_arr_qps) * float(sla_pass_rate_2s_50)
+        mean_in_actual = (float(st["total_input_tokens"]) / float(http_ok)) if (st.get("total_input_tokens") and http_ok > 0) else None
 
     return {
         "run": stage_dir.parent.parent.name,
@@ -531,13 +564,18 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         "effective_arrival_qps": round(float(eff_arr_qps), 4) if eff_arr_qps is not None else None,
         "dispatch_window_s": data.get("dispatch_window_s", st.get("dispatch_window_s")),
         "drain_dominated": data.get("drain_dominated", st.get("drain_dominated")),
+        "steady_state_qualified": data.get("steady_state_qualified", st.get("steady_state_qualified")),
         "input_tokens": data.get("input_tokens"),
         "mean_input_tokens_actual": round(mean_in_actual, 1) if mean_in_actual is not None else None,
         "output_tokens": data.get("output_tokens"),
         "strict_ok": strict_ok,
+        "strict_ok_source": strict_ok_source,
         "http_ok": http_ok,
         "truncated": truncated_count,
+        "empty_output": empty_output_count,
+        "completed_requests": observed_reqs,
         "total_requests": total_reqs,
+        "censored": censored,
         "wall_s": round(wall_s, 1),
         "out_tps": round(out_tps, 2),
         "tps_per_total_die": round(out_tps / topo["total_dies"], 3) if topo["total_dies"] else None,
@@ -605,9 +643,14 @@ def main():
 
     for row in stage_rows:
         g_lbl = f"`{row['group']}` ({row['topo']} #{row['job_id']})"
-        ok_lbl = f"{row['strict_ok']}/{row['total_requests']}"
-        if row["truncated"] > 0:
-            ok_lbl += f" (**trunc={row['truncated']}**)"
+        if row["strict_ok"] is None:
+            ok_lbl = f"unverified (http={row['http_ok']}/{row['total_requests']})"
+        else:
+            ok_lbl = f"{row['strict_ok']}/{row['total_requests']}"
+            if row["truncated"] and row["truncated"] > 0:
+                ok_lbl += f" (**trunc={row['truncated']}**)"
+        if row.get("censored"):
+            ok_lbl += " (**CENSORED**)"
         ttft_lbl = f"{fmt(row['ttft_mean_s'],2)} / {fmt(row['ttft_p50_s'],2)} / {fmt(row['ttft_p90_s'],2)} / {fmt(row['ttft_p99_s'],2)}"
         tpot_lbl = f"{fmt(row['tpot_mean_ms'],1)} / {fmt(row['tpot_p50_ms'],1)} / {fmt(row['tpot_p90_ms'],1)} / {fmt(row['tpot_p99_ms'],1)}"
         sla_lbl = f"{fmt(row['sla_goodput_primary'],3)} / {fmt(row['sla_goodput_aux_80ms'],3)} ({row['sla_rule']})"

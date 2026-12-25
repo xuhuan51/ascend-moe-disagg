@@ -23,7 +23,7 @@
 | **Expert Balancedness (1000-step avg)** | — | `0.258` (`0.249` steady) | **`0.556`** (peak `0.564`) | **`2.16x` more balanced** |
 | **Dense / MLA / Shared Q-MatMul** | `15.21 ms` (`22.2%`) | `14.20 ms` (`20.1%`) | `13.47 ms` (`19.3%`) | `-0.73 ms` (`-5.1%`) |
 | **Attention (`SparseFlashAttention` + Idx)** | `6.37 ms` (`9.3%`) | `13.11 ms` (`18.6%`) | `13.04 ms` (`18.6%`) | `-0.07 ms` (`-0.6%`) |
-| **MoE Routed GEMM (`GroupedMatmul`)** | `6.23 ms` (`9.1%`, `1.07x`) | **`9.67 ms`** (`13.7%`, `1.05x`) | **`11.46 ms`** (`16.4%`, **`1.012x`**) | **`+1.79 ms` (`+18.5%` HBM weight tax!)** |
+| **MoE Routed GEMM (`GroupedMatmul`)** | `6.23 ms` (`9.1%`, `1.07x`) | **`9.67 ms`** (`13.7%`, `1.05x`) | **`11.46 ms`** (`16.4%`, **`1.012x`**) | **`+1.79 ms` (`+18.5%` GEMM overhead)** |
 | **TP/DP Collective (`HCCL`)** | `15.14 ms` (`22.1%`) | `7.71 ms` (`10.9%`) | `7.12 ms` (`10.2%`) | **`-0.59 ms` (`-7.6%`)** |
 | **DeepEP All2All Dispatch** | `5.12 ms` (`7.5%`) | `5.32 ms` (`7.5%`) | `4.61 ms` (`6.6%`) | **`-0.71 ms` (`-13.5%`)** |
 | **DeepEP All2All Combine** | `4.82 ms` (`7.0%`, `1.14x`) | `3.88 ms` (`5.5%`, `1.13x`) | `3.07 ms` (`4.4%`, `1.11x`) | **`-0.81 ms` (`-20.9%`)** |
@@ -32,24 +32,25 @@
 | **Memory / Layout / Other** | `8.86 ms` (`12.9%`) | `8.15 ms` (`11.6%`) | `8.58 ms` (`12.3%`) | `+0.43 ms` (`+5.4%`) |
 | **Total Kernel-Sum / Step** | `68.63 ms` | **`70.56 ms`** | **`69.93 ms`** | **`-0.63 ms` (`-0.89%` net)** |
 
-### Finding B — Quantitative Proof of the **Redundant-Expert HBM Bandwidth Tax** on EP64
+### Finding B — Profiling-Supported Attribution of the **Redundant-Expert GroupedMatmul Overhead** on EP64
 
-This 64-Die hardware attribution completely explains why Online EPLB with redundant experts yields only marginal end-to-end Decode gain on Ascend 910C EP64:
+This 64-Die hardware profiling provides strong operator-level evidence for why Online EPLB with `+64` redundant experts yields only marginal net Kernel-Sum reduction (`-0.63 ms / -0.89%`) on Ascend 910C EP64:
 
 1. **Online EPLB-64 succeeds as designed on routing balance and communication tail**:
    - Logical `Expert Balancedness` more than doubles from `0.258` → **`0.556` (`2.16x`)**.
    - Cross-64-Die `GroupedMatmul` straggler skew drops by **`76%`** (`Max/Mean: 1.049x → 1.012x`, all 64 Dies tightly clustered within `11.29–11.60 ms`).
-   - Eliminating hot-expert network/straggler hotspots cuts **`DeepEP Dispatch + Combine` by `-1.52 ms/step` (`-16.6%`, `9.20 → 7.68 ms`)** and **`TP/DP HCCL` by `-0.59 ms/step` (`-7.6%`, `7.71 → 7.12 ms`)** — a real **`-2.11 ms/step`** communication win.
-2. **Yet the `% ep_size == 0` redundancy constraint imposes a `+1.79 ms/step` HBM weight-read tax**:
-   - SGLang enforces `num_physical_experts % ep_size == 0`, so the minimum non-zero redundancy on `EP64` is **`+64` experts (`256 → 320`)**, increasing per-Die physical experts from **`4 → 5` (`+25%` MoE weight bytes read per step)**.
-   - Even at `bs=64/DP` (`256` Decode tokens across 64 Dies × `top-k=10` ≈ `8` tokens per physical expert), `GroupedMatmul` remains **HBM weight-bandwidth bound**. Reading 5 experts instead of 4 adds **`+1.79 ms/step` (`9.67 → 11.46 ms`, `+18.5%`)**, consuming **85%** of the `-2.11 ms` DeepEP/HCCL savings!
+   - Eliminating hot-expert network/straggler hotspots cuts **`DeepEP Dispatch + Combine` by `-1.52 ms/step` (`-16.6%`, `9.20 → 7.68 ms`)** and **`TP/DP HCCL` by `-0.59 ms/step` (`-7.6%`, `7.71 → 7.12 ms`)** — a real **`-2.11 ms/step`** communication win in Kernel-Sum.
+2. **Yet `GroupedMatmul` increases by `+1.79 ms/step` (`+18.5%`), offsetting 85% of the communication reduction**:
+   - SGLang enforces `num_physical_experts % ep_size == 0`, so the minimum non-zero redundancy on `EP64` is **`+64` experts (`256 → 320`)**, increasing per-Die physical experts from **`4 → 5` (`+25%` physical expert weight footprint/Die)**.
+   - At `bs=64/DP` (`256` Decode tokens across 64 Dies × `top-k=10` ≈ `8` average tokens per physical expert), `GroupedMatmul` rises from `9.67 → 11.46 ms/step` (`+1.79 ms`, `+18.5%`), offsetting **85%** of the `-2.11 ms` DeepEP/HCCL savings.
+   - **Leading Bottleneck Hypothesis & Causal Validation Boundary**: Increasing per-Die expert count from `4 → 5` in the low-arithmetic-intensity Decode regime strongly points to additional HBM weight-read traffic and/or extra per-group kernel scheduling overhead as the dominant cause. However, `+25%` weight memory occupancy does **not** mechanically guarantee `+25%` actual HBM bytes read per step (actual reads depend on how many physical experts are activated per step and cache behavior), and `Total Kernel-Sum` does **not** equal true wall-clock Decode step critical-path latency (due to multi-stream overlap). Rigorous hardware causal proof therefore remains open and requires: (a) NPU HBM PMU read/write counters, (b) per-step active physical expert counts per Die, and (c) a **zero-redundancy (`REDUNDANT=0`) permutation-only EPLB control run**.
 3. **Why EPLB's Amdahl ceiling is small at low/mid batch (`bs=16/DP`)**:
    - At `bs=16/DP` (`#14877`), routed `GroupedMatmul` is only **`9.1%`** of step kernel time (`6.23 / 68.63 ms`) with `Max/Mean = 1.069x`, capping aggregate-GEMM Amdahl ceiling at **`+0.59% ~ +1.77%`**.
    - At `bs=64/DP` with EPLB-64 active (`#15044`), remaining unharvested load-balance headroom is down to **`+0.19% ~ +1.01%`**.
 
 ### Finding C — Next-Generation EP64 Decode Optimization Roadmap (>30% Addressable Share)
 
-1. **Zero-Redundancy (`REDUNDANT=0`) Permutation-Only Online EPLB** (or sub-EP-granularity redundancy lifting `num_physical_experts % ep_size == 0`): captures straggler/DeepEP reduction without paying the `+25%` (`+1.79 ms`) HBM weight-read penalty.
+1. **Zero-Redundancy (`REDUNDANT=0`) Permutation-Only Online EPLB** (or sub-EP-granularity redundancy lifting `num_physical_experts % ep_size == 0`): directly tests whether straggler/DeepEP reduction can be captured without paying the `+1.79 ms` `GroupedMatmul` regression.
 2. **Compute-Communication Overlap (`TBO` / `SBO`)**: **`DeepEP (7.7–9.2 ms, 11–13%) + HCCL (7.1–15.1 ms, 10–22%)`** represent **`21–37%`** of Decode step time — the #1 architectural opportunity on Ascend 910C EP64.
 3. **MLA & Sparse Attention Kernel Optimization**: `QuantBatchMatmulV3` (`9.9–12.3 ms`, `14–18%`) and `SparseFlashAttention` (`10.0–10.2 ms`, `14.4%` at `bs=64`) together account for **`~30%`** of Decode time at production batch sizes.
 

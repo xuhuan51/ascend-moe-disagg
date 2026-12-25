@@ -12,7 +12,7 @@
 | :--- | :---: | :---: | :---: | :--- | :--- |
 | **`12P4D` (Clean L1 Radix)** | `#15236` | `12× TP16/EP16` | `1× 4N EP64` | **Long-Input / Uncached Prefill-Heavy (`16K/1K`, `8K/1K`)** | `16K/1K c=128`: **`703.4 tok/s`** (`+64.2%` vs 4P12D); `8K/1K 1.5 qps`: **`0.496 req/s`** SLA Goodput (`75.0%` pass) |
 | **`4P12D` (Clean L1 Radix)** | `#15109` | `4× TP16/EP16` | `3× 4N EP64` | **Long-Output / Non-MTP Decode-Heavy (`4K/4K`)** | `4K/4K` Poisson `0.25 / 0.50 / 0.75 qps`: **all 3 points `100.0%` `8s/50ms` SLA** (up to **`751.1 tok/s`**, `TPOT P99 = 47.44 ms`) |
-| **`8P8D` Full-Stack (`HiCache MLA TP-Dedup + EPLB-64 + MTP-3`, Fixed `34816 / ctx=33024`)** | `#15150` / `#15304` | `8× TP16/EP16` (`write_through_selective`, `kernel_ascend`) | `2× 4N EP64` (`EPLB-64`, `MTP-3`) | **Multi-Turn Agent (`AgentX 32K`) & Long-Output with Speculative Decoding (`4K/4K`)** | **`AgentX 32K`: `409/409 (100% OK, 0 empty)`**, **`172.0 tok/s`**, `TTFT P50 = 1.32 s`, `TPOT P50 = 29.74 ms`, **`0.279 req/s` SLA Goodput (`3.67x` vs 12P4D, `5.37x` vs 4P12D)**; `4K/4K 1.0 qps`: **`952.5 tok/s`** (`91.7%` SLA, `TPOT P50 = 30.08 ms`) |
+| **`8P8D` Full-Stack (`HiCache MLA TP-Dedup + EPLB-64 + MTP-3`, Fixed `34816 / ctx=33024`)** | `#15150` / `#15304` | `8× TP16/EP16` (`write_through_selective`, `kernel_ascend`) | `2× 4N EP64` (`EPLB-64`, `MTP-3`) | **Multi-Turn Agent (`AgentX 32K`) & Long-Output with Speculative Decoding (`4K/4K`)** | **`AgentX 32K`: `409/409` completed (`0` errors, `194,545` out tok)**, **`172.0 tok/s`**, `TTFT P50 = 1.32 s`, `TPOT P50 = 29.74 ms`, **`0.279 req/s` SLA Goodput** *(vs `0.076` / `0.052` on 1020s-capped 12P4D/4P12D; full matched-409 uncensored baseline replay pending)*; `4K/4K 1.0 qps`: **`952.5 tok/s`** (`91.7%` burst SLA, `TPOT P50 = 30.08 ms`) |
 
 ---
 
@@ -28,9 +28,10 @@
 > **Honesty Note**: Under fixed batch saturation (`c=128/256`), `8s/50ms` SLA Goodput is `~0%` across all three topologies due to simultaneous request queuing — confirming why online serving capacity MUST be evaluated via **Poisson arrival-rate QPS sweeps** below.
 
 > **Methodological Audit & Transparency Notes**:
-> 1. **Full-Stack vs Clean Comparison**: `8P8D Full-Stack` (`#15150 / #15304`) enables `HiCache + MLA TP-Dedup + Online EPLB-64 + Native MTP-3`, whereas `4P12D` (`#15109`) and `12P4D` (`#15236`) run clean L1 Radix without HiCache/MTP; thus Table 4 compares full serving stacks across deployment regimes rather than pure P/D ratio isolation alone.
+> 1. **Full-Stack vs Clean Comparison (Confounded Variables)**: `8P8D Full-Stack` (`#15150 / #15304`) enables `HiCache + MLA TP-Dedup + Online EPLB-64 + Native MTP-3`, whereas `4P12D` (`#15109`) and `12P4D` (`#15236`) run clean L1 Radix without HiCache/MTP. Thus `4P12D` vs `12P4D` isolates P/D ratio cleanly, while `8P8D Full-Stack` compares full serving stacks across deployment regimes; isolating P/D ratio across all three topologies requires an additional **`8P8D Clean Baseline`** under identical optimization flags and input lengths.
 > 2. **Input-Length Parity Disclosure**: In `#15150 / #15304`, `--corpus-mode realistic` originally estimated `1.3 tok/word` (vs GLM-5.3 BPE's actual `~1.53 tok/word`), causing `8P8D` prompts to average **`+17.4%` longer** (`~9,614 / 19,232 / 4,818` tokens) than `calibrated` (`8,192 / 16,384 / 4,096`) in `4P12D` and `12P4D`. This partially amplified `8P8D`'s uncached Prefill TTFT penalty below; `scripts/bench/run_2p2d_suite.py` has since been recalibrated to `1.53 tok/word` + optional `--tokenizer-path` exact trimming.
-> 3. **Finite-Burst Drain vs Steady-State Arrival Goodput**: Because each Poisson sweep dispatches `N = 24..64` requests and divides `sla_ok / wall_seconds` (including tail decode drain), raw `Goodput (wall)` understates steady-state capacity on long-output bursts (e.g., `4K/4K`). Tables 3.1–3.3 therefore report **both** raw `wall` Goodput and **Arrival Goodput (`Target QPS × SLA Pass`)**.
+> 3. **Finite-Burst Poisson Sweeps vs Sustained Steady-State Capacity**: Each Poisson sweep below dispatches a finite burst of `N = 24..64` requests (`drain_dominated=True` on long-output runs). While Tables 3.1–3.3 report **both** raw `wall` Goodput (`sla_ok / wall_s`) and **Arrival Goodput (`Target QPS × SLA Pass`)**, finite bursts cannot by themselves prove sustained steady-state capacity; formal steady-state certification requires open-loop runs satisfying `dispatch_window_s >= 3 × E2E_P50` (`steady_state_qualified=True`).
+> 4. **AgentX Right-Censoring & Per-Request Auditability**: In Section 4, `4P12D` (`#15109`, `233/409`) and `12P4D` (`#15236`, `279/409`) hit a `1,020 s` stop-dispatch/drain cap (`hard_timed_out=True`), whereas `8P8D Full-Stack` (`#15304`) completed all `409/409` in `1,130.8 s`. Accordingly, the observed `3.67× / 5.37×` Goodput gap reflects this capped run rather than a matched-409 deterministic ratio. Sanitized per-request logs for all three runs are now archived under [`results/agentx_raw_audit/`](agentx_raw_audit/), independently confirming `#15304` **`409/409` Strict OK (`empty=0`, `trunc=0`)**, `#15109` `233/409` Strict OK (censored), and `#15236` `279/409` Strict OK (censored).
 
 ---
 
@@ -77,14 +78,16 @@
 
 ---
 
-## 4. P0-1 Closure: 16-Node `AgentX 32K` — `409/409` Strict OK (Zero Empty Outputs!)
+## 4. P0-1 Closure: 16-Node `AgentX 32K` — `409/409` Completion (vs 1020s-Capped Baselines)
 
-| Configuration (16 Nodes / 256 Dies) | Job ID | Completed / Strict OK | Empty Outputs | Output (`tok/s`) | TTFT P50 / P99 | TPOT P50 / P99 | `8s/50ms` SLA Pass / Goodput | `2s/50ms` SLA Pass |
+> **Fairness & Verification Scope**: `4P12D` (`#15109`) and `12P4D` (`#15236`) stopped dispatching under a `1,020 s` cap (`233/409` and `279/409` completed, **right-censored**), whereas `8P8D Full-Stack` (`#15304`) ran uncensored to **`409/409`** (`1,130.8 s`). Comparisons below therefore show observed advantage in this run, not a matched-409 deterministic multiplier. Sanitized per-request logs in [`results/agentx_raw_audit/`](agentx_raw_audit/) independently verify `#15304` **`409/409` Strict OK (`0` empty, `0` truncated)**; uncensored `409/409` baseline replays are pending cluster availability.
+
+| Configuration (16 Nodes / 256 Dies) | Job ID | Completed / Planned (Audit Status) | Empty / Errors | Output (`tok/s`) | TTFT P50 / P99 | TPOT P50 / P99 | `8s/50ms` SLA Pass (of Dispatched) / Goodput | `2s/50ms` SLA Pass (of Dispatched) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `4P12D` (L1 Radix, No MTP) | `#15109` | `233/234` (1020s cap) | `0` | `100.4` | `14.80 / 75.42 s` | `46.41 / 47.56 ms` | `22.6%` / `0.052 req/s` | `11.5%` |
-| `12P4D` (L1 Radix, No MTP) | `#15236` | `279/282` (1020s cap) | `0` | `116.4` | `14.58 / 35.37 s` | `47.22 / 48.21 ms` | `27.7%` / `0.076 req/s` | `11.3%` |
-| Historical `8P8D H6` (`ctx=32768`) | `#14670` | `399/409` | **`10`** (bug!) | `152.4` | `1.24 / 16.81 s` | `34.50 / — ms` | — / `0.195 req/s` | — |
-| **`8P8D Full-Stack FIXED` (`ctx=33024`, `max_total_tokens=34816`, `write_through_selective` + `kernel_ascend` + MLA TP-Dedup + EPLB-64 + MTP-3)** | **`#15304`** | **`409/409` (`100.0%`)** | **`0`** | **`172.0`** (**`+71.3%` vs 4P12D, `+47.8%` vs 12P4D**) | **`1.32 / 18.50 s`** (**`11.0x` lower vs 12P4D**) | **`29.74 / 84.39 ms`** (**`1.59x` lower vs 12P4D**) | **`77.0%` / `0.279 req/s`** (**`3.67x` vs 12P4D, `5.37x` vs 4P12D**) | **`60.1%`** (**`5.32x` vs 12P4D**) |
+| `4P12D` (L1 Radix, No MTP) | `#15109` | `233/409` (**Censored at 1020s**, 234 dispatched) | `0` empty / `1` timeout | `100.4` | `14.80 / 75.42 s` | `46.41 / 47.56 ms` | `22.6%` / `0.052 req/s` | `11.5%` |
+| `12P4D` (L1 Radix, No MTP) | `#15236` | `279/409` (**Censored at 1020s**, 282 dispatched) | `0` empty / `3` timeout | `116.4` | `14.58 / 35.37 s` | `47.22 / 48.21 ms` | `27.7%` / `0.076 req/s` | `11.3%` |
+| Historical `8P8D H6` (`ctx=32768`) | `#14670` | `399/409` | **`10`** (ctx bug) | `152.4` | `1.24 / 16.81 s` | `34.50 / — ms` | — / `0.195 req/s` | — |
+| **`8P8D Full-Stack FIXED` (`ctx=33024`, `max_total_tokens=34816`, `write_through_selective` + `kernel_ascend` + MLA TP-Dedup + EPLB-64 + MTP-3)** | **`#15304`** | **`409/409` Strict OK** ([raw log](agentx_raw_audit/s2b_16n_8p8d_15304_agentx_responses.jsonl)) | **`0` empty / `0` trunc** | **`172.0`** *(observed vs 1020s-capped 100.4 / 116.4)* | **`1.32 / 18.50 s`** | **`29.74 / 84.39 ms`** | **`77.0%` / `0.279 req/s`** *(observed `3.67x`/`5.37x` vs capped baselines; matched-409 pending)* | **`60.1%`** |
 
 ### Two Root-Cause Fixes Verified End-to-End on 256 Dies
 1. **`PD_CONTEXT_LENGTH=33024` under `SPEC_ALGO=EAGLE`**: Accounts for SGLang `tokenizer_manager.py` reserving `num_reserved_tokens=4` for MTP `draft=4`, completely eliminating all `10/409` boundary rejections at `input+output ∈ {32765, 32766}`.

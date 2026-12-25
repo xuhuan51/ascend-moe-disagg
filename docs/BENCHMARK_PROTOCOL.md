@@ -16,10 +16,12 @@
 | **`4K/4K`** | `4,096 / 4,096` | 固定并发 (`c=64/128`) + **Poisson QPS 扫描** | 开启 MTP 时强制 `--corpus-mode realistic` 或 `--corpus-mode dir`（外部真实语料） | 长输出 Decode 吞吐、`TPOT P50/P99`、真实 `spec_accept_length` |
 | **`AgentX 32K`** | 5-play / `409` 条 DAG（≤ `32,766`） | 依赖触发回放（`--agentx-max-workers 64`） | 保留父子公共前缀 DAG 结构（离线复现可用 `generate_synthetic_agentx.py`） | `409/409` Strict OK（0 空输出）、`TTFT P50`、`8s/50ms` & `2s/50ms` SLA 通过率 |
 
-### Poisson QPS Goodput 统计铁律
-- 发包窗口应尽量满足 `dispatch_window_s >= 3 × E2E_P50`；当受机时限制采用有限样本突发（`N = 24..64`）导致 `dispatch_window_s < E2E_P50`（`drain_dominated=True`）时，**必须同时报告**：
-  1. **稳态到达 Goodput**：`steady_goodput = effective_arrival_qps × sla_pass_rate`（以及 `sustained_sla_90pct` 达标最高 QPS）；
+### Poisson QPS Goodput 与单变量对照铁律
+- **稳态 SLA 资格门槛**：发包窗口必须满足 `dispatch_window_s >= 3 × E2E_P50`（脚本自动输出 `steady_state_qualified=True`）方可用于宣称稳态 SLA 容量；当受机时限制采用有限样本突发（`N = 24..64`，`drain_dominated=True` / `steady_state_qualified=False`）时，仅可作为初步容量参考，且**必须同时报告**：
+  1. **稳态到达估算 Goodput**：`steady_goodput = effective_arrival_qps × sla_pass_rate`（以及 `sustained_sla_90pct`）；
   2. **原始全窗口 Goodput**：`raw_wall_goodput = sla_ok / wall_seconds`（含尾部排空，仅作保守下界参考）。
+- **AgentX 32K 公平无截尾铁律**：跨拓扑对比 `AgentX 32K` 时，所有对照组必须统一超时上限（默认 `AGENTX_MAX_DURATION_S=7200`，禁用提前停止发包截断），跑完同一批全部 `409/409` 请求，并归档脱敏逐请求 `responses.jsonl`（供 `summarize_runs.py` 复核 `strict_ok_source == "raw_rows"`）。凡触发截尾（`censored=True` 或 `completed_requests < target_requests`）的运行均不得参与同负载倍数宣称。
+- **拓扑单变量控制铁律**：论证纯 P/D 配比效应时，必须保持优化栈（`HiCache / MLA TP-Dedup / EPLB / MTP`）与精确输入长度（`--tokenizer-path`）在所有拓扑间完全一致（例如 `4P12D Clean` vs `8P8D Clean` vs `12P4D Clean`）；叠加全栈优化的运行须明确标注为全栈方案对比。
 
 ---
 
@@ -47,9 +49,9 @@
 
 ## 3. L1–L4 验真与 P3 算子归因规范
 
-1. **L1（Strict OK）**：校验每条请求 `output_tokens_actual >= output_tokens_expected - 1` 且非空输出，过滤 HTTP 200 截断假成功；
+1. **L1（Strict OK）**：校验每条请求 `output_tokens_actual > 0` 且 `output_tokens_actual >= output_tokens_expected - 1`，过滤 HTTP 200 空输出或中途截断假成功；当 `strict_ok == 0` 时严禁回退至 `http_ok` 计算 SLA/延迟（所有 SLA/吞吐置 `0`、延迟置 `None`），当缺少逐请求日志时必须标记为 `unverified_missing_raw`（严禁以 `http_ok` 伪造 `strict_ok`）；
 2. **L2（框架遥测）**：5s 采样确认 `KVTransferError == 0`、`SDMA OOM == 0`、`retracted_reqs == 0`（若 `>0` 标红），记录真实 `spec_accept_length`；
 3. **L3（专家热点）**：Decode 侧导出 `75×256` 专家路由张量与 `Expert Balancedness`；
 4. **L4（硬件遥测 & P3 `msprof`）**：5s 采集 `AICore% / AIVector% / HBM% / HBM_BW%`；离线 `msprof` 归因使用 `scripts/analysis/analyze_ep64_profiler.py`：
    - 步数归一严格按 `MoeLowLatencyDispatchV2 / 75`（仅在缺失 DeepEP 算子时回退 `SparseFlashAttention / 78`），且对 `communication_statistic_*.csv` 与 `op_statistic_*.csv` 中的同名 `OP Type` 自动去重；
-   - 解释 `kernel-sum` 时需结合多流并行重叠与 Jensen 跨层聚合下界效应。
+   - 解释 `kernel-sum` 时需明确其**不等于**真实 Decode Step 关键路径墙钟耗时（受多流并行重叠与主机发射气泡影响），且聚合 `op_statistic.csv` 跨层 `Max/Mean` 属于逐层栅栏偏斜的 Jensen 下界；涉及 HBM 访存带宽因果归因时，需以 HBM PMU 访存计数、单步激活专家数与 `REDUNDANT=0` 纯重排对照作为硬件闭环依据。

@@ -141,9 +141,9 @@ def plot_fig12_16n_topology(out_path: Path):
     ax.set_ylim(0, 0.59)
     ax.legend(frameon=False, fontsize=8.5, loc="upper right")
 
-    # Panel C: AgentX 32K Full Verification (409/409 Strict OK!)
+    # Panel C: AgentX 32K (Full 409/409 vs 1020s-Capped Baselines)
     ax = axes[2]
-    topos = ["4P12D\n(L1, No MTP)", "12P4D\n(L1, No MTP)", "8P8D Full-Stack\nFIXED (409/409!)"]
+    topos = ["4P12D Clean\n(233/409, 1020s cap)", "12P4D Clean\n(279/409, 1020s cap)", "8P8D Full-Stack\nFIXED (409/409)"]
     tps = [100.4, 116.4, 172.0]
     gp = [0.052, 0.076, 0.279]
     x = np.arange(len(topos))
@@ -151,12 +151,12 @@ def plot_fig12_16n_topology(out_path: Path):
     for i, (t, g) in enumerate(zip(tps, gp)):
         ax.text(x[i], t + 4, f"{t:.1f} tok/s\nSLA: {g:.3f} req/s", ha="center", va="bottom", fontsize=8.5,
                 fontweight="bold" if i == 2 else "normal", color="#047857" if i == 2 else "#1e293b")
-    ax.set_xticks(x, topos)
+    ax.set_xticks(x, topos, fontsize=8.5)
     ax.set_ylabel("AgentX 32K Output (tok/s)")
-    ax.set_title("(c) AgentX 32K: 409/409 OK (0 Empty)")
+    ax.set_title("(c) AgentX 32K (Full 409 vs 1020s Cap)")
     ax.set_ylim(0, 215)
 
-    fig.suptitle("16-Node (256-Die) P/D Topology Matrix, Poisson SLA Goodput & AgentX 32K 409/409 Verification", fontsize=13, fontweight="bold", y=1.02)
+    fig.suptitle("16-Node (256-Die) Deployment Regimes: Finite-Burst Poisson SLA & AgentX 32K", fontsize=13, fontweight="bold", y=1.02)
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")
@@ -205,8 +205,8 @@ def plot_fig13_ep64_attribution(out_path: Path):
         "DeepEP\nCombine",
         "TP/DP\nHCCL",
         "Dense/Attn/\nOther",
-        "GroupedMatmul\n(4->5 exp/Die\nHBM Tax!)",
-        "Net Step\nDelta",
+        "GroupedMatmul\n(4->5 exp/Die\n+18.5% GEMM)",
+        "Net Kernel-Sum\nDelta",
     ]
     deltas = [-0.71, -0.81, -0.59, -0.31, +1.79, -0.63]
     colors = ["#059669" if d < 0 else "#dc2626" for d in deltas]
@@ -219,11 +219,11 @@ def plot_fig13_ep64_attribution(out_path: Path):
         off = 0.08 if d >= 0 else -0.08
         ax.text(x[i], d + off, f"{d:+.2f} ms", ha="center", va=va, fontsize=9, fontweight="bold", color=colors[i])
     ax.set_xticks(x, items, fontsize=8.5)
-    ax.set_ylabel("Delta vs EPLB OFF (ms / step)")
-    ax.set_title("(b) bs=64/DP EPLB-64: Comm Win vs HBM Tax")
+    ax.set_ylabel("Kernel-Sum Delta vs EPLB OFF (ms / step)")
+    ax.set_title("(b) bs=64/DP EPLB-64: Comm Win vs GEMM Overhead")
     ax.set_ylim(-1.35, 2.35)
 
-    fig.suptitle("P3 All-64-Die EP64 Operator Attribution & Quantitative Proof of Redundant-Expert HBM Bandwidth Tax", fontsize=12.5, fontweight="bold", y=1.02)
+    fig.suptitle("P3 All-64-Die EP64 Operator Attribution: EPLB-64 Comm Savings vs Redundant-Expert GroupedMatmul Overhead", fontsize=12.0, fontweight="bold", y=1.02)
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")

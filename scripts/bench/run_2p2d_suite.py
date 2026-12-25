@@ -638,18 +638,34 @@ def send_streaming_generate(
     return row
 
 
-def summarize_rows(rows: list, wall_s: float) -> dict:
+def summarize_rows(rows: list, wall_s: float, *, is_smoke: bool = False, target_requests: int = 0) -> dict:
     ok = [r for r in rows if r.get("ok")]
     err = [r for r in rows if not r.get("ok")]
-    ttfts = [r["ttft_s"] for r in ok if r.get("ttft_s") is not None]
-    tpots = [r["tpot_s"] for r in ok if r.get("tpot_s") is not None]
-    e2es = [r["e2e_s"] for r in ok if r.get("e2e_s") is not None]
-    total_out = sum(int(r.get("output_tokens_actual") or 0) for r in ok)
-    total_in = sum(int(r.get("prompt_tokens_actual") or 0) for r in ok)
+    strict_ok = []
+    truncated_count = 0
+    empty_output_count = 0
+    for r in ok:
+        exp_out = r.get("output_tokens_expected")
+        act_out = int(r.get("output_tokens_actual") or 0)
+        if not is_smoke and act_out <= 0:
+            empty_output_count += 1
+            truncated_count += 1
+        elif not is_smoke and exp_out is not None and act_out < max(1, int(exp_out) - 1):
+            truncated_count += 1
+        else:
+            strict_ok.append(r)
+
+    denom_reqs = max(len(rows), int(target_requests or 0))
+    ttfts = [r["ttft_s"] for r in strict_ok if r.get("ttft_s") is not None]
+    tpots = [r["tpot_s"] for r in strict_ok if r.get("tpot_s") is not None]
+    e2es = [r["e2e_s"] for r in strict_ok if r.get("e2e_s") is not None]
+    total_out = sum(int(r.get("output_tokens_actual") or 0) for r in strict_ok)
+    total_in = sum(int(r.get("prompt_tokens_actual") or 0) for r in strict_ok)
+
     def _count_sla(ttft_max_s: float, tpot_max_s: float) -> int:
         return sum(
             1
-            for r in ok
+            for r in strict_ok
             if (r.get("ttft_s") is not None and r["ttft_s"] <= ttft_max_s)
             and (r.get("tpot_s") is not None and r["tpot_s"] <= tpot_max_s)
         )
@@ -660,22 +676,27 @@ def summarize_rows(rows: list, wall_s: float) -> dict:
     good_2s_80ms = _count_sla(2.0, 0.080)
     good_8s_80ms = _count_sla(8.0, 0.080)
     return {
-        "total_requests": len(rows),
+        "total_requests": denom_reqs,
+        "completed_requests": len(rows),
         "success_count": len(ok),
+        "strict_ok_count": len(strict_ok),
+        "truncated_count": truncated_count,
+        "empty_output_count": empty_output_count,
         "error_count": len(err),
-        "success_rate": (len(ok) / len(rows)) if rows else 0.0,
+        "success_rate": (len(ok) / denom_reqs) if denom_reqs else 0.0,
+        "strict_ok_rate": (len(strict_ok) / denom_reqs) if denom_reqs else 0.0,
         "wall_seconds": wall_s,
         "total_input_tokens": total_in,
         "total_output_tokens": total_out,
         "output_tok_per_s": (total_out / wall_s) if wall_s > 0 else 0.0,
-        "req_per_s": (len(ok) / wall_s) if wall_s > 0 else 0.0,
+        "req_per_s": (len(strict_ok) / wall_s) if wall_s > 0 else 0.0,
         "goodput_2s_100ms_req_per_s": (good_2s_100ms / wall_s) if wall_s > 0 else 0.0,
         "goodput_2s_50ms_req_per_s": (good_2s_50ms / wall_s) if wall_s > 0 else 0.0,
         "goodput_8s_50ms_req_per_s": (good_8s_50ms / wall_s) if wall_s > 0 else 0.0,
         "goodput_2s_80ms_req_per_s": (good_2s_80ms / wall_s) if wall_s > 0 else 0.0,
         "goodput_8s_80ms_req_per_s": (good_8s_80ms / wall_s) if wall_s > 0 else 0.0,
-        "sla_pass_rate_2s_50ms": (good_2s_50ms / len(rows)) if rows else 0.0,
-        "sla_pass_rate_8s_50ms": (good_8s_50ms / len(rows)) if rows else 0.0,
+        "sla_pass_rate_2s_50ms": (good_2s_50ms / denom_reqs) if denom_reqs else 0.0,
+        "sla_pass_rate_8s_50ms": (good_8s_50ms / denom_reqs) if denom_reqs else 0.0,
         "ttft_p50_s": percentile(ttfts, 50),
         "ttft_p95_s": percentile(ttfts, 95),
         "ttft_p99_s": percentile(ttfts, 99),
@@ -750,7 +771,7 @@ def run_smoke(router_url: str, endpoints: dict, out_dir: Path) -> dict:
         (smoke_dir / f"{k}-after.prom").write_text(after[k], encoding="utf-8")
     summary = {
         "stage": "smoke",
-        "stats": summarize_rows(rows, wall),
+        "stats": summarize_rows(rows, wall, is_smoke=True),
         "metrics_before": {k: parse_transfer_metrics(v) for k, v in before.items()},
         "metrics_after": {k: parse_transfer_metrics(v) for k, v in after.items()},
         "rows": rows,
@@ -809,7 +830,7 @@ def run_anchor_point(
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             fh.flush()
     wall = time.monotonic() - t0
-    stats = summarize_rows(rows, wall)
+    stats = summarize_rows(rows, wall, target_requests=num_reqs)
     summary = {"stage": f"anchor_{name}", "input_tokens": in_tok, "output_tokens": out_tok, "concurrency": concurrency, "num_requests": num_reqs, "corpus_mode": corpus_mode, "stats": stats}
     (point_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"[ANCHOR {name} c={concurrency}] ok={stats['success_count']}/{num_reqs} wall={wall:.1f}s out_tps={stats['output_tok_per_s']:.1f} ttft_p50={stats['ttft_p50_s']} tpot_p50_ms={stats['tpot_p50_ms']}", flush=True)
@@ -897,8 +918,8 @@ def run_rate_sweep_point(
             fh.flush()
 
     wall = time.monotonic() - t0
-    stats = summarize_rows(rows, wall)
-    achieved_qps = (stats["success_count"] / wall) if wall > 0 else 0.0
+    stats = summarize_rows(rows, wall, target_requests=num_reqs)
+    achieved_qps = (stats["strict_ok_count"] / wall) if wall > 0 else 0.0
     send_offsets = [float(r["actual_send_offset_s"]) for r in rows if r.get("actual_send_offset_s") is not None]
     if len(send_offsets) >= 2:
         dispatch_window_s = max(offsets_s[-1], max(send_offsets) - min(send_offsets))
@@ -908,11 +929,13 @@ def run_rate_sweep_point(
         effective_arrival_qps = qps
     e2e_p50 = stats.get("e2e_p50_s") or 0.0
     drain_dominated = bool(e2e_p50 > 0.0 and dispatch_window_s < e2e_p50)
+    steady_state_qualified = bool(e2e_p50 > 0.0 and dispatch_window_s >= 3.0 * e2e_p50)
     steady_goodput_8s_50ms = effective_arrival_qps * stats["sla_pass_rate_8s_50ms"]
     steady_goodput_2s_50ms = effective_arrival_qps * stats["sla_pass_rate_2s_50ms"]
     stats["dispatch_window_s"] = round(dispatch_window_s, 3)
     stats["effective_arrival_qps"] = round(effective_arrival_qps, 4)
     stats["drain_dominated"] = drain_dominated
+    stats["steady_state_qualified"] = steady_state_qualified
     stats["steady_goodput_8s_50ms_req_per_s"] = round(steady_goodput_8s_50ms, 4)
     stats["steady_goodput_2s_50ms_req_per_s"] = round(steady_goodput_2s_50ms, 4)
     stats["sustained_sla_8s_50ms_90pct"] = stats["sla_pass_rate_8s_50ms"] >= 0.90
@@ -928,6 +951,7 @@ def run_rate_sweep_point(
         "dispatch_window_s": round(dispatch_window_s, 3),
         "effective_arrival_qps": round(effective_arrival_qps, 4),
         "drain_dominated": drain_dominated,
+        "steady_state_qualified": steady_state_qualified,
         "steady_goodput_8s_50ms_req_per_s": round(steady_goodput_8s_50ms, 4),
         "steady_goodput_2s_50ms_req_per_s": round(steady_goodput_2s_50ms, 4),
         "arrival_pattern": arrival_pattern,
@@ -1117,7 +1141,18 @@ def run_agentx_replay(router_url: str, workload_path: Path, endpoints: dict, out
             (replay_dir / f"{k}-after.prom").write_text(raw, encoding="utf-8")
         except Exception as exc:
             print(f"[AGENTX WARN] failed after metrics for {k}: {exc!r}", flush=True)
-    summary = {"stage": "agentx_replay", "workload_header": header, "target_requests": len(records), "hard_timed_out": hard_timed_out, "stats": summarize_rows(rows, wall), "metrics_before": {k: parse_transfer_metrics(v) for k, v in before.items()}, "metrics_after": {k: parse_transfer_metrics(v) for k, v in after.items()}}
+    censored = bool(hard_timed_out or len(rows) < len(records))
+    summary = {
+        "stage": "agentx_replay",
+        "workload_header": header,
+        "target_requests": len(records),
+        "completed_requests": len(rows),
+        "hard_timed_out": hard_timed_out,
+        "censored": censored,
+        "stats": summarize_rows(rows, wall, target_requests=len(records)),
+        "metrics_before": {k: parse_transfer_metrics(v) for k, v in before.items()},
+        "metrics_after": {k: parse_transfer_metrics(v) for k, v in after.items()},
+    }
     (replay_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"[AGENTX DONE] ok={summary['stats']['success_count']}/{len(rows)} wall={wall:.1f}s out_tps={summary['stats']['output_tok_per_s']:.1f} ttft_p50={summary['stats']['ttft_p50_s']} tpot_p50_ms={summary['stats']['tpot_p50_ms']}", flush=True)
     return summary
