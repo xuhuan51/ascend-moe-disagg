@@ -500,6 +500,21 @@ def audit_stage(sf: Path, topo: dict) -> dict:
     avg_acc_len = mean_val(spec_len_vals)
     avg_acc_rate = mean_val(spec_rate_vals)
 
+    target_qps = data.get("target_qps")
+    eff_arr_qps = data.get("effective_arrival_qps", st.get("effective_arrival_qps"))
+    if eff_arr_qps is None and data.get("mode") == "rate_sweep" and target_qps:
+        eff_arr_qps = float(target_qps)
+    steady_gp_8s_50 = data.get("steady_goodput_8s_50ms_req_per_s", st.get("steady_goodput_8s_50ms_req_per_s"))
+    if steady_gp_8s_50 is None and eff_arr_qps is not None and sla_pass_rate_8s_50 is not None:
+        steady_gp_8s_50 = float(eff_arr_qps) * float(sla_pass_rate_8s_50)
+    steady_gp_2s_50 = data.get("steady_goodput_2s_50ms_req_per_s", st.get("steady_goodput_2s_50ms_req_per_s"))
+    if steady_gp_2s_50 is None and eff_arr_qps is not None and sla_pass_rate_2s_50 is not None:
+        steady_gp_2s_50 = float(eff_arr_qps) * float(sla_pass_rate_2s_50)
+    in_tok_actual_vals = [int(r["prompt_tokens_actual"]) for r in (strict_ok_rows or http_ok_rows) if r.get("prompt_tokens_actual") is not None]
+    mean_in_actual = mean_val(in_tok_actual_vals)
+    if mean_in_actual is None and st.get("total_input_tokens") and http_ok > 0:
+        mean_in_actual = float(st["total_input_tokens"]) / float(http_ok)
+
     return {
         "run": stage_dir.parent.parent.name,
         "group": topo["group"],
@@ -509,10 +524,15 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         "decode_dies": topo["decode_dies"],
         "stage": stage,
         "mode": data.get("mode", "concurrency"),
+        "corpus_mode": data.get("corpus_mode"),
         "concurrency": data.get("concurrency"),
-        "target_qps": data.get("target_qps"),
+        "target_qps": target_qps,
         "achieved_qps": data.get("achieved_qps"),
+        "effective_arrival_qps": round(float(eff_arr_qps), 4) if eff_arr_qps is not None else None,
+        "dispatch_window_s": data.get("dispatch_window_s", st.get("dispatch_window_s")),
+        "drain_dominated": data.get("drain_dominated", st.get("drain_dominated")),
         "input_tokens": data.get("input_tokens"),
+        "mean_input_tokens_actual": round(mean_in_actual, 1) if mean_in_actual is not None else None,
         "output_tokens": data.get("output_tokens"),
         "strict_ok": strict_ok,
         "http_ok": http_ok,
@@ -528,6 +548,8 @@ def audit_stage(sf: Path, topo: dict) -> dict:
         "sla_goodput_aux_80ms": round(sla_goodput_80, 3) if sla_goodput_80 is not None else None,
         "sla_goodput_2s_50ms": round(sla_goodput_2s_50, 3) if sla_goodput_2s_50 is not None else None,
         "sla_goodput_8s_50ms": round(sla_goodput_8s_50, 3) if sla_goodput_8s_50 is not None else None,
+        "steady_goodput_2s_50ms": round(float(steady_gp_2s_50), 3) if steady_gp_2s_50 is not None else None,
+        "steady_goodput_8s_50ms": round(float(steady_gp_8s_50), 3) if steady_gp_8s_50 is not None else None,
         "sla_goodput_2s_80ms": round(sla_goodput_2s_80, 3) if sla_goodput_2s_80 is not None else None,
         "sla_goodput_8s_80ms": round(sla_goodput_8s_80, 3) if sla_goodput_8s_80 is not None else None,
         "sla_pass_rate_2s_50ms": round(sla_pass_rate_2s_50, 4) if sla_pass_rate_2s_50 is not None else None,

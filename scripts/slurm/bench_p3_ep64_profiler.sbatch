@@ -58,7 +58,7 @@ export DECODE_IPS="${D0_IP}"
 export DC_IP="$D0_IP"
 
 PORT_OFF=$((SLURM_JOB_ID % 1000))
-export STORE_URL="tcp://${P1_IP}:$((36000 + PORT_OFF))"
+export STORE_URL="tcp://${P1_IP}:$((30000 + PORT_OFF))"
 export SERVICE_PORT=$((24000 + PORT_OFF))
 export BOOT_PORT=$((28000 + PORT_OFF))
 export ROUTER_PORT=$((31000 + PORT_OFF))

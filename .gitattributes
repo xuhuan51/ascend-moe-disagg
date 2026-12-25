@@ -1,0 +1,5 @@
+# Enforce Unix LF line endings for Linux cluster scripts, env configs, and unified diff patches
+*.sh text eol=lf
+*.sbatch text eol=lf
+*.patch text eol=lf
+*.env text eol=lf

@@ -174,12 +174,12 @@ def plot_fig13_ep64_attribution(out_path: Path):
         "EP64 bs=64/DP\nEPLB-64 ON\n(5 exp/Die, Bal=0.556)",
     ]
     cats = [
-        ("Dense/MLA/Shared Q-MatMul", [14.63, 13.65, 12.96], "#1d4ed8"),
-        ("Attention (SparseFA+Idx)", [6.12, 12.60, 12.53], "#0ea5e9"),
-        ("MoE Routed GroupedMatmul", [5.99, 9.30, 11.02], "#dc2626"),
-        ("DeepEP Dispatch + Combine", [9.56, 8.85, 7.38], "#f59e0b"),
-        ("TP/DP Collective (HCCL)", [14.56, 7.41, 6.85], "#8b5cf6"),
-        ("SwiGLU + Quant/Norm + Other", [15.13, 16.03, 16.50], "#94a3b8"),
+        ("Dense/MLA/Shared Q-MatMul", [15.21, 14.20, 13.47], "#1d4ed8"),
+        ("Attention (SparseFA+Idx)", [6.37, 13.11, 13.04], "#0ea5e9"),
+        ("MoE Routed GroupedMatmul", [6.23, 9.67, 11.46], "#dc2626"),
+        ("DeepEP Dispatch + Combine", [9.94, 9.20, 7.68], "#f59e0b"),
+        ("TP/DP Collective (HCCL)", [15.14, 7.71, 7.12], "#8b5cf6"),
+        ("SwiGLU + Quant/Norm + Other", [15.73, 16.68, 17.16], "#94a3b8"),
     ]
     x = np.arange(len(configs))
     bottom = np.zeros(len(configs))
@@ -193,12 +193,12 @@ def plot_fig13_ep64_attribution(out_path: Path):
     for i, tot in enumerate(bottom):
         ax.text(x[i], tot + 1.2, f"Sum: {tot:.2f} ms", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
     ax.set_xticks(x, configs)
-    ax.set_ylabel("Kernel Duration per 75-MoE-Layer Step (ms)")
+    ax.set_ylabel("Kernel Duration per Decode Step (ms)")
     ax.set_title("(a) All-64-Die msprof Silicon Attribution")
-    ax.set_ylim(0, 82)
+    ax.set_ylim(0, 86)
     ax.legend(frameon=False, fontsize=8.2, loc="upper right", ncol=2)
 
-    # Panel B: EPLB-64 Waterfall at bs=64/DP (Why net gain is only -0.60 ms)
+    # Panel B: EPLB-64 Waterfall at bs=64/DP (Why net gain is only -0.63 ms)
     ax = axes[1]
     items = [
         "DeepEP\nDispatch",
@@ -208,7 +208,7 @@ def plot_fig13_ep64_attribution(out_path: Path):
         "GroupedMatmul\n(4->5 exp/Die\nHBM Tax!)",
         "Net Step\nDelta",
     ]
-    deltas = [-0.69, -0.78, -0.56, -0.29, +1.72, -0.60]
+    deltas = [-0.71, -0.81, -0.59, -0.31, +1.79, -0.63]
     colors = ["#059669" if d < 0 else "#dc2626" for d in deltas]
     colors[-1] = "#1e293b"
     x = np.arange(len(items))

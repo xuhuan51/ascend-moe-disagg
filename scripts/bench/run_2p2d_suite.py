@@ -145,7 +145,94 @@ REALISTIC_PASSAGES = (
         "five-second hardware telemetry tracks compute utilization, memory bandwidth, and KV cache occupancy so capacity "
         "bottlenecks can be localized without perturbing steady-state serving."
     ),
+    (
+        "High-throughput RDMA transports rely on registered memory regions and queue pairs to bypass kernel TCP stacks. "
+        "When multiple worker processes share a single physical NIC port, incast congestion during all-to-all dispatch can "
+        "trigger PFC pause frames and head-of-line blocking unless traffic classes, ECN marking thresholds, and message "
+        "chunk sizes are tuned jointly with collective communication buffer limits."
+    ),
+    (
+        "Log-structured merge trees convert random key-value updates into sequential append-only writes backed by immutable "
+        "sorted string tables. Background compaction reclaims obsolete tombstones and bounds read amplification, but sudden "
+        "compaction bursts compete with foreground query latency for NVMe IOPS and PCIe bandwidth unless rate-limited."
+    ),
+    (
+        "In W8A8 integer quantization for Mixture-of-Experts layers, per-channel weight scales are paired with dynamic "
+        "per-token activation scales to preserve outlier precision across gated linear units. Choosing block-aligned "
+        "matrix layouts minimizes on-chip transpose overhead and keeps vector quantization units overlapped with cube cores."
+    ),
+    (
+        "Cost-based relational query optimizers estimate join cardinality using multi-column histograms and hyperloglog "
+        "sketches. Skewed join keys frequently violate independence assumptions, causing hash tables to spill to temporary "
+        "disk partitions; adaptive runtime re-optimization mitigates this by switching to broadcast joins mid-flight."
+    ),
+    (
+        "class TokenBucketLimiter:\n"
+        "    def __init__(self, rate_per_s: float, burst: float):\n"
+        "        self.rate = rate_per_s\n"
+        "        self.capacity = burst\n"
+        "        self.tokens = burst\n"
+        "    def allow(self, dt_s: float, cost: float = 1.0) -> bool:\n"
+        "        self.tokens = min(self.capacity, self.tokens + dt_s * self.rate)\n"
+        "        if self.tokens >= cost:\n"
+        "            self.tokens -= cost\n"
+        "            return True\n"
+        "        return False\n"
+    ),
+    (
+        "Modern TLS 1.3 handshakes achieve single round-trip session establishment by combining ephemeral Diffie-Hellman "
+        "key shares with authenticated encryption cipher suites. Hardware AES-GCM offload reduces CPU overhead at high "
+        "connection churn, while session ticket rotation preserves forward secrecy across stateless reverse proxies."
+    ),
+    (
+        "Zero-copy serialization formats lay out nested structs in deterministic little-endian byte buffers so readers "
+        "traverse fields via relative offsets without allocating intermediate heap objects. Enforcing alignment invariants "
+        "and bounds checks at buffer boundaries prevents out-of-bounds reads when parsing untrusted network frames."
+    ),
+    (
+        "Cluster job schedulers balance gang-scheduling locality against queue fairness by scoring candidate node sets on "
+        "network switch topology, thermal headroom, and historical hardware fault counters. Proactive health probes that "
+        "quarantine degraded accelerators before gang allocation prevent silent stragglers across multi-node collectives."
+    ),
 )
+
+DEFAULT_REALISTIC_TOKENS_PER_WORD = 1.53
+
+
+def load_optional_tokenizer(tokenizer_path: str):
+    if not tokenizer_path:
+        return None
+    p = Path(tokenizer_path)
+    tok_json = p / "tokenizer.json" if p.is_dir() else p
+    try:
+        from tokenizers import Tokenizer  # type: ignore
+
+        if tok_json.is_file():
+            return Tokenizer.from_file(str(tok_json))
+    except Exception:
+        pass
+    try:
+        from transformers import AutoTokenizer  # type: ignore
+
+        return AutoTokenizer.from_pretrained(str(p), trust_remote_code=True, local_files_only=True)
+    except Exception as exc:
+        print(f"[WARN] Could not load tokenizer from {tokenizer_path!r}: {exc!r}; falling back to calibrated word ratio.", flush=True)
+        return None
+
+
+def _encode_token_ids(tokenizer, text: str) -> list:
+    if hasattr(tokenizer, "encode"):
+        enc = tokenizer.encode(text)
+        if hasattr(enc, "ids"):
+            return list(enc.ids)
+        return list(enc)
+    return []
+
+
+def _decode_token_ids(tokenizer, ids: list) -> str:
+    if hasattr(tokenizer, "decode"):
+        return tokenizer.decode(ids)
+    return ""
 
 REALISTIC_PROMPTS = (
     "Analyze the architectural bottlenecks in the context above and write a detailed, step-by-step engineering design covering trade-offs, failure modes, and verification metrics:\n",
@@ -192,14 +279,23 @@ def load_corpus_dir_passages(corpus_dir: str, max_passages: int = 512) -> list:
     return passages
 
 
-def build_realistic_prompt(target_tokens: int, seed_idx: int, stage_name: str = "anchor", extra_passages=None) -> str:
+def build_realistic_prompt(
+    target_tokens: int,
+    seed_idx: int,
+    stage_name: str = "anchor",
+    extra_passages=None,
+    tokenizer=None,
+    tokens_per_word: float = DEFAULT_REALISTIC_TOKENS_PER_WORD,
+) -> str:
     n = max(1, int(target_tokens))
     rng = random.Random(_seed_int(f"realistic:{stage_name}:{n}:{seed_idx}"))
     pool = list(extra_passages) if extra_passages else list(REALISTIC_PASSAGES)
     if not pool:
         pool = list(REALISTIC_PASSAGES)
-    # Approximate ~1.3 BPE tokens per whitespace word for rich English/code prose
-    target_words = max(8, int(round(n / 1.3)))
+    # Empirically calibrated for GLM-5.3 BPE on technical English/code prose (~1.53 tokens/word).
+    # When a tokenizer is supplied, over-generate slightly and trim to exact target_tokens.
+    ratio = max(0.5, float(tokens_per_word))
+    target_words = max(8, int(round((n / ratio) * (1.15 if tokenizer is not None else 1.0))))
     instruction = REALISTIC_PROMPTS[seed_idx % len(REALISTIC_PROMPTS)]
     parts = [f"[Case {stage_name}-{seed_idx}] Context:\n"]
     word_count = len(parts[0].split()) + len(instruction.split())
@@ -223,7 +319,21 @@ def build_realistic_prompt(target_tokens: int, seed_idx: int, stage_name: str = 
         word_count += len(c_words)
         section += 1
     parts.append("\n" + instruction)
-    return "\n".join(parts)
+    prompt = "\n".join(parts)
+    if tokenizer is not None:
+        ids = _encode_token_ids(tokenizer, prompt)
+        while len(ids) < n:
+            passage = pool[order[cursor % len(pool)]]
+            cursor += 1
+            if cursor % len(order) == 0:
+                rng.shuffle(order)
+            parts.insert(-1, f"Section {section} (id={seed_idx}.{section}): {passage}")
+            section += 1
+            prompt = "\n".join(parts)
+            ids = _encode_token_ids(tokenizer, prompt)
+        if len(ids) > n:
+            prompt = _decode_token_ids(tokenizer, ids[:n])
+    return prompt
 
 
 def http_get(url: str, timeout: float = 20.0) -> str:
@@ -578,9 +688,24 @@ def summarize_rows(rows: list, wall_s: float) -> dict:
     }
 
 
-def make_prompt(target_tokens: int, seed_idx: int, stage_name: str = "anchor", corpus_mode: str = "calibrated", corpus_passages=None) -> str:
+def make_prompt(
+    target_tokens: int,
+    seed_idx: int,
+    stage_name: str = "anchor",
+    corpus_mode: str = "calibrated",
+    corpus_passages=None,
+    tokenizer=None,
+    tokens_per_word: float = DEFAULT_REALISTIC_TOKENS_PER_WORD,
+) -> str:
     if corpus_mode in ("realistic", "dir"):
-        return build_realistic_prompt(target_tokens, seed_idx, stage_name=stage_name, extra_passages=corpus_passages)
+        return build_realistic_prompt(
+            target_tokens,
+            seed_idx,
+            stage_name=stage_name,
+            extra_passages=corpus_passages,
+            tokenizer=tokenizer,
+            tokens_per_word=tokens_per_word,
+        )
     n = max(1, int(target_tokens))
     indices = _gen_word_indices(f"anchor:{stage_name}:{n}:{seed_idx}", n, with_starter=True)
     return _render_word_indices(indices)
@@ -637,14 +762,34 @@ def run_smoke(router_url: str, endpoints: dict, out_dir: Path) -> dict:
     return summary
 
 
-def run_anchor_point(router_url: str, name: str, in_tok: int, out_tok: int, concurrency: int, num_reqs: int, out_dir: Path, corpus_mode: str = "calibrated", corpus_passages=None) -> dict:
+def run_anchor_point(
+    router_url: str,
+    name: str,
+    in_tok: int,
+    out_tok: int,
+    concurrency: int,
+    num_reqs: int,
+    out_dir: Path,
+    corpus_mode: str = "calibrated",
+    corpus_passages=None,
+    tokenizer=None,
+    tokens_per_word: float = DEFAULT_REALISTIC_TOKENS_PER_WORD,
+) -> dict:
     point_dir = out_dir / f"anchor_{name}_c{concurrency}"
     point_dir.mkdir(parents=True, exist_ok=True)
     raw_path = point_dir / "requests_raw.jsonl"
 
     def worker(i: int):
         rid = f"{name}-c{concurrency}-{i:03d}"
-        prompt = make_prompt(in_tok, i, stage_name=f"{name}-c{concurrency}", corpus_mode=corpus_mode, corpus_passages=corpus_passages)
+        prompt = make_prompt(
+            in_tok,
+            i,
+            stage_name=f"{name}-c{concurrency}",
+            corpus_mode=corpus_mode,
+            corpus_passages=corpus_passages,
+            tokenizer=tokenizer,
+            tokens_per_word=tokens_per_word,
+        )
         try:
             row = send_streaming_generate(router_url, prompt, out_tok, rid, ignore_eos=True, timeout=1800.0)
             row["ok"] = True
@@ -684,6 +829,8 @@ def run_rate_sweep_point(
     max_concurrency: int = 0,
     corpus_mode: str = "calibrated",
     corpus_passages=None,
+    tokenizer=None,
+    tokens_per_word: float = DEFAULT_REALISTIC_TOKENS_PER_WORD,
 ) -> dict:
     if qps <= 0:
         raise ValueError(f"qps must be > 0, got {qps}")
@@ -704,7 +851,15 @@ def run_rate_sweep_point(
 
     def worker(i: int, scheduled_offset_s: float):
         rid = f"{name}-qps{qps_tag}-{i:04d}"
-        prompt = make_prompt(in_tok, i, stage_name=stage_name, corpus_mode=corpus_mode, corpus_passages=corpus_passages)
+        prompt = make_prompt(
+            in_tok,
+            i,
+            stage_name=stage_name,
+            corpus_mode=corpus_mode,
+            corpus_passages=corpus_passages,
+            tokenizer=tokenizer,
+            tokens_per_word=tokens_per_word,
+        )
         actual_send_offset_s = time.monotonic() - t0
         try:
             row = send_streaming_generate(router_url, prompt, out_tok, rid, ignore_eos=True, timeout=1800.0)
@@ -744,6 +899,24 @@ def run_rate_sweep_point(
     wall = time.monotonic() - t0
     stats = summarize_rows(rows, wall)
     achieved_qps = (stats["success_count"] / wall) if wall > 0 else 0.0
+    send_offsets = [float(r["actual_send_offset_s"]) for r in rows if r.get("actual_send_offset_s") is not None]
+    if len(send_offsets) >= 2:
+        dispatch_window_s = max(offsets_s[-1], max(send_offsets) - min(send_offsets))
+        effective_arrival_qps = ((len(send_offsets) - 1) / dispatch_window_s) if dispatch_window_s > 0 else qps
+    else:
+        dispatch_window_s = wall
+        effective_arrival_qps = qps
+    e2e_p50 = stats.get("e2e_p50_s") or 0.0
+    drain_dominated = bool(e2e_p50 > 0.0 and dispatch_window_s < e2e_p50)
+    steady_goodput_8s_50ms = effective_arrival_qps * stats["sla_pass_rate_8s_50ms"]
+    steady_goodput_2s_50ms = effective_arrival_qps * stats["sla_pass_rate_2s_50ms"]
+    stats["dispatch_window_s"] = round(dispatch_window_s, 3)
+    stats["effective_arrival_qps"] = round(effective_arrival_qps, 4)
+    stats["drain_dominated"] = drain_dominated
+    stats["steady_goodput_8s_50ms_req_per_s"] = round(steady_goodput_8s_50ms, 4)
+    stats["steady_goodput_2s_50ms_req_per_s"] = round(steady_goodput_2s_50ms, 4)
+    stats["sustained_sla_8s_50ms_90pct"] = stats["sla_pass_rate_8s_50ms"] >= 0.90
+    stats["sustained_sla_2s_50ms_90pct"] = stats["sla_pass_rate_2s_50ms"] >= 0.90
     summary = {
         "stage": stage_name,
         "mode": "rate_sweep",
@@ -752,6 +925,11 @@ def run_rate_sweep_point(
         "output_tokens": out_tok,
         "target_qps": qps,
         "achieved_qps": round(achieved_qps, 4),
+        "dispatch_window_s": round(dispatch_window_s, 3),
+        "effective_arrival_qps": round(effective_arrival_qps, 4),
+        "drain_dominated": drain_dominated,
+        "steady_goodput_8s_50ms_req_per_s": round(steady_goodput_8s_50ms, 4),
+        "steady_goodput_2s_50ms_req_per_s": round(steady_goodput_2s_50ms, 4),
         "arrival_pattern": arrival_pattern,
         "concurrency": eff_conc,
         "num_requests": num_reqs,
@@ -759,11 +937,13 @@ def run_rate_sweep_point(
         "stats": stats,
     }
     (point_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    drain_note = " [WARN: drain-dominated burst]" if drain_dominated else ""
     print(
         f"[RATE {name} qps={qps:g} ({arrival_pattern})] ok={stats['success_count']}/{num_reqs} "
-        f"wall={wall:.1f}s out_tps={stats['output_tok_per_s']:.1f} "
+        f"wall={wall:.1f}s dispatch={dispatch_window_s:.1f}s out_tps={stats['output_tok_per_s']:.1f} "
         f"sla_2s50={stats['sla_pass_rate_2s_50ms']*100:.1f}% sla_8s50={stats['sla_pass_rate_8s_50ms']*100:.1f}% "
-        f"ttft_p50={stats['ttft_p50_s']} tpot_p50_ms={stats['tpot_p50_ms']}",
+        f"steady_gp_8s50={steady_goodput_8s_50ms:.3f} req/s "
+        f"ttft_p50={stats['ttft_p50_s']} tpot_p50_ms={stats['tpot_p50_ms']}{drain_note}",
         flush=True,
     )
     return summary
@@ -963,9 +1143,12 @@ def main():
     parser.add_argument("--arrival-seed", type=int, default=42)
     parser.add_argument("--corpus-mode", choices=("calibrated", "realistic", "dir"), default="calibrated")
     parser.add_argument("--corpus-dir", default="", help="Optional directory of text/jsonl files when --corpus-mode=dir")
+    parser.add_argument("--tokenizer-path", default="", help="Optional model/tokenizer.json path for exact token-length trimming in realistic/dir corpus mode")
+    parser.add_argument("--realistic-tokens-per-word", type=float, default=DEFAULT_REALISTIC_TOKENS_PER_WORD, help="Fallback BPE tokens-per-word ratio for realistic/dir mode when --tokenizer-path is unset")
     parser.add_argument("--extra-endpoints", default="", help="Comma-separated name=url for extra metrics polling")
     args = parser.parse_args()
     corpus_passages = load_corpus_dir_passages(args.corpus_dir) if args.corpus_mode == "dir" else None
+    tokenizer = load_optional_tokenizer(args.tokenizer_path) if args.tokenizer_path else None
 
     if not args.non_pd and (not args.p1.strip() or not args.p2.strip()):
         parser.error("--p1 and --p2 are required unless --non-pd is set")
@@ -1043,6 +1226,8 @@ def main():
                         out_dir,
                         corpus_mode=args.corpus_mode,
                         corpus_passages=corpus_passages,
+                        tokenizer=tokenizer,
+                        tokens_per_word=args.realistic_tokens_per_word,
                     )
                 )
         if args.rate_spec.strip():
@@ -1082,6 +1267,8 @@ def main():
                         max_concurrency=mc,
                         corpus_mode=args.corpus_mode,
                         corpus_passages=corpus_passages,
+                        tokenizer=tokenizer,
+                        tokens_per_word=args.realistic_tokens_per_word,
                     )
                 )
         if not args.skip_agentx:

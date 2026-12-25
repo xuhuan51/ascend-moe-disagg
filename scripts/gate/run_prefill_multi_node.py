@@ -52,18 +52,35 @@ def mount(source, target, mode):
 
 mount(env["MODEL"], "/mnt", "ro")
 mount(env["WORK"], "/tmp/pd-study", "rw")
-mount(Path(env["WORK"]) / "scripts/gate/python_override", "/tmp/pd-study/python_override", "ro")
+override_dir = Path(env["WORK"]) / "scripts/gate/python_override"
+if env.get("PD_SKIP_ASCEND_STORE_CREATE", "0") == "1":
+    has_override_py = override_dir.is_dir() and any(override_dir.glob("*.py"))
+    if not has_override_py and env.get("ALLOW_NO_STORE_OVERRIDE", "0") != "1":
+        raise FileNotFoundError(
+            f"Multi-Prefill requires a Python override module in {override_dir} when "
+            "PD_SKIP_ASCEND_STORE_CREATE=1 (or set ALLOW_NO_STORE_OVERRIDE=1 if your "
+            "container natively skips duplicate Ascend Config Store creation)."
+        )
+if override_dir.is_dir():
+    mount(override_dir, "/tmp/pd-study/python_override", "ro")
 mla_host_patch = Path(env["WORK"]) / "patches/sglang/mla.py"
 if (
     env.get("PREFILL_ENABLE_HICACHE", "0") == "1"
     and env.get("PREFILL_HICACHE_MLA_TP_DEDUP", "0") == "1"
-    and mla_host_patch.exists()
 ):
-    mount(
-        mla_host_patch,
-        "/sgl-workspace/sglang/python/sglang/srt/mem_cache/pool_host/mla.py",
-        "ro",
-    )
+    if not mla_host_patch.exists():
+        if env.get("ALLOW_UNPATCHED_HICACHE", "0") != "1":
+            raise FileNotFoundError(
+                f"PREFILL_HICACHE_MLA_TP_DEDUP=1 requires patched {mla_host_patch}. "
+                "Run scripts/prepare_patches.sh first (or set ALLOW_UNPATCHED_HICACHE=1 "
+                "only if the container image already includes PR #60873)."
+            )
+    else:
+        mount(
+            mla_host_patch,
+            "/sgl-workspace/sglang/python/sglang/srt/mem_cache/pool_host/mla.py",
+            "ro",
+        )
 for path in devices:
     mount(path, path, "rw")
 for path in map(Path, ("/usr/local/Ascend/driver", "/usr/local/Ascend/firmware", "/usr/local/dcmi",
@@ -76,6 +93,9 @@ for name, dst in (("ascend", "/root/ascend"), ("memfabric", "/var/log/memfabric_
     src.mkdir()
     mount(src, dst, "rw")
 cache = env.get("NPU_COMPILE_CACHE", "/tmp/glm53-npu-cache")
+cache_tag = env.get("NPU_COMPILE_CACHE_TAG", "").strip()
+if cache_tag:
+    cache = f"{cache}-{cache_tag}"
 Path(cache).mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
     for name in ("ascend", "triton"):
@@ -89,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "GLOO_SOCKET_IFNAME": iface, "HCCL_SOCKET_IFNAME": iface, "HCCL_IF_IP": ip, "SGLANG_HOST_IP": ip,
         "HCCL_BUFFSIZE": "1536",
         "DEEPEP_HCCL_BUFFSIZE": "1024", "HCCL_OP_EXPANSION_MODE": "AIV",
-        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + prefill_rank * 50),
+        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + prefill_rank * 40),
         "HCCL_CONNECT_TIMEOUT": "180", "HCCL_EXEC_TIMEOUT": "180",
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",

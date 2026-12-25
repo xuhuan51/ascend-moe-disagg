@@ -986,15 +986,21 @@ class TestSbatchAndGatePortInvariants(unittest.TestCase):
                 self.assertGreaterEqual(p, 24000)
                 self.assertLessEqual(p, 65534)
                 all_ports.append(p)
-            for prefill_rank in range(10):  # P_COUNT=10
+            for prefill_rank in range(12):  # P_COUNT=12 (12P4D)
                 p = self._eval_hccl_expr(PREFILL_GATE_PATH, {"job": str(job_id), "prefill_rank": prefill_rank})
                 self.assertGreaterEqual(p, 24000)
                 self.assertLessEqual(p, 65534)
                 all_ports.append(p)
-            for group_rank in range(4):  # D_GROUP_COUNT=4
+            for group_rank in range(4):  # D_GROUP_COUNT=4 (4xEP32 / 3xEP64)
                 for rank in range(4):
                     p = self._eval_hccl_expr(DECODE_GATE_PATH, {"job": str(job_id), "group_rank": group_rank, "rank": rank})
                     self.assertGreaterEqual(p, 24000)
+                    self.assertLessEqual(p, 65534)
+                    all_ports.append(p)
+            for group_rank in range(4, 6):  # Up to 6xEP32 (group_rank=4..5, rank=0..1)
+                for rank in range(2):
+                    p = self._eval_hccl_expr(DECODE_GATE_PATH, {"job": str(job_id), "group_rank": group_rank, "rank": rank})
+                    self.assertGreaterEqual(p, 42000)
                     self.assertLessEqual(p, 65534)
                     all_ports.append(p)
         self.assertEqual(len(all_ports), len(set(all_ports)), "Port overlap detected across jobs 14300..14319")
@@ -1195,9 +1201,179 @@ class TestP04Enhancements(unittest.TestCase):
                     self.assertIn("sla_goodput_2s_50ms", st)
                     self.assertIn("sla_goodput_8s_50ms", st)
                     self.assertIn("sla_pass_rate_2s_50ms", st)
+                    if st.get("mode") == "rate_sweep":
+                        self.assertIn("steady_goodput_8s_50ms", st)
+                        self.assertIn("effective_arrival_qps", st)
         finally:
             server.shutdown()
             server.server_close()
+
+
+class TestInfraAuditRemediations(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_suite_module()
+
+    def test_sglang_patches_valid_unified_diff_and_prepare_script(self):
+        patch_dir = REPO_ROOT / "patches" / "sglang"
+        patch_files = sorted(patch_dir.glob("*.patch"))
+        self.assertEqual(len(patch_files), 3)
+        hdr_re = re.compile(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@")
+        for pf in patch_files:
+            lines = pf.read_text(encoding="utf-8").splitlines()
+            i = 0
+            delta = 0
+            hunks = 0
+            while i < len(lines):
+                m = hdr_re.match(lines[i])
+                if m:
+                    hunks += 1
+                    old_start, old_cnt, new_start, new_cnt = map(int, m.groups())
+                    j = i + 1
+                    actual_old = 0
+                    actual_new = 0
+                    while j < len(lines) and not lines[j].startswith("@@") and not lines[j].startswith("--- "):
+                        if lines[j].startswith("-"):
+                            actual_old += 1
+                        elif lines[j].startswith("+"):
+                            actual_new += 1
+                        elif lines[j].startswith(" "):
+                            actual_old += 1
+                            actual_new += 1
+                        j += 1
+                    self.assertEqual(actual_old, old_cnt, f"{pf.name} hunk L{i+1} old_cnt mismatch")
+                    self.assertEqual(actual_new, new_cnt, f"{pf.name} hunk L{i+1} new_cnt mismatch")
+                    self.assertEqual(new_start, old_start + delta, f"{pf.name} hunk L{i+1} new_start offset mismatch")
+                    delta += actual_new - actual_old
+                    i = j
+                else:
+                    i += 1
+            self.assertGreater(hunks, 0, f"{pf.name} contains no unified diff hunks")
+
+        prep = REPO_ROOT / "scripts" / "prepare_patches.sh"
+        self.assertTrue(prep.exists(), "Missing scripts/prepare_patches.sh")
+        prep_txt = prep.read_text(encoding="utf-8")
+        for needle in ("0001-fix-npu-eplb-zerocopy-chunk1.patch", "0002-npu-eplb-tp-prewarm.patch", "0003-npu-hicache-mla-tp-dedup-broadcast.patch"):
+            self.assertIn(needle, prep_txt)
+        self.assertTrue((REPO_ROOT / "scripts" / "gate" / "python_override" / "README.md").exists())
+
+    def test_gate_fail_fast_guards_and_16n_dist_bases(self):
+        pf_txt = PREFILL_GATE_PATH.read_text(encoding="utf-8")
+        dc_txt = DECODE_GATE_PATH.read_text(encoding="utf-8")
+        self.assertIn("FileNotFoundError", pf_txt)
+        self.assertIn("ALLOW_UNPATCHED_HICACHE", pf_txt)
+        self.assertIn("ALLOW_NO_STORE_OVERRIDE", pf_txt)
+        self.assertIn("FileNotFoundError", dc_txt)
+        self.assertIn("ALLOW_UNPATCHED_EPLB", dc_txt)
+
+        sbatch16 = (REPO_ROOT / "scripts" / "slurm" / "launch_16n_pd.sbatch").read_text(encoding="utf-8")
+        self.assertIn("DIST_PORT_BASES=(25000 26000 27000 29000 22000 23000)", sbatch16)
+        self.assertIn("exceeds DIST_PORT_BASES capacity", sbatch16)
+
+        p3_sbatch = (REPO_ROOT / "scripts" / "slurm" / "bench_p3_ep64_profiler.sbatch").read_text(encoding="utf-8")
+        self.assertIn('STORE_URL="tcp://${P1_IP}:$((30000 + PORT_OFF))"', p3_sbatch)
+
+        hreg_sbatch = (REPO_ROOT / "scripts" / "slurm" / "bench_hicache_regression_1n.sbatch").read_text(encoding="utf-8")
+        self.assertIn("ALLOW_UNPATCHED_HICACHE", hreg_sbatch)
+
+    def test_realistic_prompt_calibrated_ratio_and_tokenizer_trimming(self):
+        self.assertAlmostEqual(self.mod.DEFAULT_REALISTIC_TOKENS_PER_WORD, 1.53, places=2)
+        self.assertGreaterEqual(len(self.mod.REALISTIC_PASSAGES), 16)
+
+        # Verify calibrated ratio (~1.53) produces ~15% fewer words than legacy 1.3
+        p_cal = self.mod.build_realistic_prompt(1024, 0, stage_name="test")
+        p_old = self.mod.build_realistic_prompt(1024, 0, stage_name="test", tokens_per_word=1.3)
+        self.assertLess(len(p_cal.split()), len(p_old.split()))
+
+        # Verify exact tokenizer trimming when tokenizer object is supplied
+        class _WhitespaceTokenizer:
+            def encode(self, text):
+                return text.split()
+
+            def decode(self, ids):
+                return " ".join(ids)
+
+        p_exact = self.mod.build_realistic_prompt(300, 1, stage_name="exact", tokenizer=_WhitespaceTokenizer())
+        self.assertEqual(len(p_exact.split()), 300)
+
+    def test_rate_sweep_steady_goodput_and_drain_fields(self):
+        state = MockSGLangState()
+        server, url = start_mock_server(state)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_dir = Path(tmp) / "bench"
+                summary = self.mod.run_rate_sweep_point(
+                    url,
+                    "A1_8k1k",
+                    128,
+                    8,
+                    qps=25.0,
+                    num_reqs=6,
+                    out_dir=out_dir,
+                    arrival_pattern="constant",
+                    corpus_mode="realistic",
+                )
+                self.assertIn("dispatch_window_s", summary)
+                self.assertIn("effective_arrival_qps", summary)
+                self.assertIn("steady_goodput_8s_50ms_req_per_s", summary)
+                self.assertIn("drain_dominated", summary)
+                self.assertGreater(summary["effective_arrival_qps"], 0.0)
+                self.assertAlmostEqual(
+                    summary["steady_goodput_8s_50ms_req_per_s"],
+                    summary["effective_arrival_qps"] * summary["stats"]["sla_pass_rate_8s_50ms"],
+                    places=3,
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_p3_profiler_analyzer_75_moe_vs_78_total_layers_and_comm_dedup(self):
+        analyzer_path = REPO_ROOT / "scripts" / "analysis" / "analyze_ep64_profiler.py"
+        spec = importlib.util.spec_from_file_location("analyze_ep64_profiler_under_test", analyzer_path)
+        amod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(amod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            die_dir = Path(tmp) / "die0" / "mindstudio_profiler_output"
+            die_dir.mkdir(parents=True)
+            # 4 full decode steps: 300 MoE calls (4*75), 312 Attention calls (4*78)
+            (die_dir / "op_statistic_0.csv").write_text(
+                "Device_id,OP Type,Count,Total Time(us)\n"
+                "0,MoeLowLatencyDispatchV2,300,20000\n"
+                "0,MoeLowLatencyCombineV2,300,16000\n"
+                "0,SparseFlashAttention,312,40000\n"
+                "0,GroupedMatmul,600,40000\n"
+                "0,hcom_allGather_,312,12000\n",
+                encoding="utf-8",
+            )
+            # Duplicate hcom_allGather_ in communication_statistic must NOT double-count,
+            # while a unique op (hcom_broadcast_) must be included.
+            (die_dir / "communication_statistic_0.csv").write_text(
+                "OP Type,Count,Total Time(us)\n"
+                "hcom_allGather_,312,12000\n"
+                "hcom_broadcast_,4,4000\n",
+                encoding="utf-8",
+            )
+            res = amod.summarize_window(Path(tmp), "test_ep64", moe_layers=75, total_layers=78, wall_tpot_ms=30.0)
+            self.assertEqual(res["dies"], 1)
+            self.assertEqual(res["est_steps_median"], 4.0)
+            self.assertEqual(res["est_steps_source"], "deepep_75_moe_layers")
+            # Total us = 20000 + 16000 + 40000 + 40000 + 12000 + 4000 = 132000 us / 4 steps = 33.0 ms/step
+            self.assertAlmostEqual(res["step_kernel_sum_mean_ms"], 33.0, places=3)
+            self.assertAlmostEqual(res["categories"]["TP/DP Collective (HCCL)"]["mean_ms"], 4.0, places=3)
+            self.assertAlmostEqual(res["kernel_sum_over_wall_ratio"], 1.1, places=3)
+
+            # Fallback test: when DeepEP ops are absent, divide SparseFlashAttention (312) by 78 => 4.0 steps
+            die_dir2 = Path(tmp) / "fallback" / "mindstudio_profiler_output"
+            die_dir2.mkdir(parents=True)
+            (die_dir2 / "op_statistic_0.csv").write_text(
+                "Device_id,OP Type,Count,Total Time(us)\n"
+                "0,SparseFlashAttention,312,40000\n",
+                encoding="utf-8",
+            )
+            res_fb = amod.summarize_window(Path(tmp) / "fallback", "test_fb", moe_layers=75, total_layers=78)
+            self.assertEqual(res_fb["est_steps_median"], 4.0)
+            self.assertEqual(res_fb["est_steps_source"], "attention_78_total_layers")
+            self.assertAlmostEqual(res_fb["step_kernel_sum_mean_ms"], 10.0, places=3)
 
 
 if __name__ == "__main__":

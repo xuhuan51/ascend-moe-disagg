@@ -36,6 +36,9 @@ build_mounts() {
   )
   if [[ -f "${ROOT}/patches/sglang/mla.py" ]]; then
     MOUNTS+=(--mount "${ROOT}/patches/sglang/mla.py:/sgl-workspace/sglang/python/sglang/srt/mem_cache/pool_host/mla.py:none:bind,ro,x-create=file")
+  elif [[ "${ALLOW_UNPATCHED_HICACHE:-0}" != "1" ]]; then
+    echo "ERROR: Missing patched ${ROOT}/patches/sglang/mla.py. Run scripts/prepare_patches.sh first (or set ALLOW_UNPATCHED_HICACHE=1)." >&2
+    exit 1
   fi
   for d in /dev/davinci* /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do
     [[ -e "$d" ]] && MOUNTS+=(--mount "${d}:${d}:none:bind,rw,x-create=file")

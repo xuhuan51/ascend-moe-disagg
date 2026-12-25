@@ -227,7 +227,11 @@ for ((idx = 1; idx < P_COUNT; idx++)); do
 done
 
 # Decode groups 0..D_GROUP_COUNT-1 (keep dist_port below Linux ephemeral range 32768..60999)
-DIST_PORT_BASES=(25000 26000 27000 29000)
+DIST_PORT_BASES=(25000 26000 27000 29000 22000 23000)
+if (( D_GROUP_COUNT > ${#DIST_PORT_BASES[@]} )); then
+    echo "ERROR: D_GROUP_COUNT=$D_GROUP_COUNT exceeds DIST_PORT_BASES capacity (${#DIST_PORT_BASES[@]})"
+    exit 1
+fi
 for ((g = 0; g < D_GROUP_COUNT; g++)); do
     dist_port=$((DIST_PORT_BASES[g] + PORT_OFF))
     mip="${D_MASTER_IPS[$g]}"

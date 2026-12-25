@@ -36,7 +36,12 @@ def categorize_op(op_type: str) -> str:
     return "Memory / Layout / Other"
 
 
-def parse_single_die(prof_output_dir: Path) -> dict | None:
+def parse_single_die(
+    prof_output_dir: Path,
+    *,
+    moe_layers: int = 75,
+    total_layers: int = 78,
+) -> dict | None:
     op_files = sorted(prof_output_dir.glob("op_statistic_*.csv"))
     if not op_files:
         return None
@@ -58,12 +63,14 @@ def parse_single_die(prof_output_dir: Path) -> dict | None:
             op_counts[op] += cnt
             cat_times[categorize_op(op)] += tot
 
+    op_stat_types = set(op_times.keys())
     comm_files = sorted(prof_output_dir.glob("communication_statistic_*.csv"))
     if comm_files:
         with comm_files[-1].open("r", encoding="utf-8", errors="replace") as fh:
             for row in csv.DictReader(fh):
                 op = (row.get("OP Type") or "").strip()
-                if not op:
+                if not op or op in op_stat_types:
+                    # Avoid double-counting HCCL ops already exported in op_statistic_*.csv
                     continue
                 tot = float(row.get("Total Time(us)") or 0.0)
                 cnt = int(float(row.get("Count") or 0))
@@ -74,29 +81,47 @@ def parse_single_die(prof_output_dir: Path) -> dict | None:
     total_us = sum(op_times.values())
     if total_us <= 0:
         return None
-    # Estimate number of full 75-MoE-layer steps from Dispatch/SwiGLU count
+    # Estimate full decode steps strictly using MoE-layer-only ops (/ moe_layers) first.
+    # SparseFlashAttention runs on ALL total_layers (dense + MoE), so dividing it by moe_layers
+    # would systematically understate per-step durations by moe_layers / total_layers (-3.85% on 75/78).
     moe_calls = max(
         op_counts.get("MoeLowLatencyDispatchV2", 0),
         op_counts.get("MoeLowLatencyCombineV2", 0),
-        op_counts.get("SparseFlashAttention", 0),
     )
-    est_steps = moe_calls / 75.0 if moe_calls >= 30 else 1.0
+    attn_calls = op_counts.get("SparseFlashAttention", 0)
+    if moe_calls >= max(1, moe_layers // 2):
+        est_steps = moe_calls / float(moe_layers)
+        est_steps_source = f"deepep_{moe_layers}_moe_layers"
+    elif attn_calls >= max(1, total_layers // 2):
+        est_steps = attn_calls / float(total_layers)
+        est_steps_source = f"attention_{total_layers}_total_layers"
+    else:
+        est_steps = 1.0
+        est_steps_source = "fallback_1"
     return {
         "dir": str(prof_output_dir),
         "device_id": device_id,
         "total_us": total_us,
         "est_steps": est_steps,
+        "est_steps_source": est_steps_source,
         "op_times_us": dict(op_times),
         "op_counts": dict(op_counts),
         "cat_times_us": dict(cat_times),
     }
 
 
-def summarize_window(window_dir: Path, label: str) -> dict:
+def summarize_window(
+    window_dir: Path,
+    label: str,
+    *,
+    moe_layers: int = 75,
+    total_layers: int = 78,
+    wall_tpot_ms: float | None = None,
+) -> dict:
     out_dirs = sorted(p.parent for p in window_dir.rglob("op_statistic_*.csv"))
     dies = []
     for d in out_dirs:
-        parsed = parse_single_die(d)
+        parsed = parse_single_die(d, moe_layers=moe_layers, total_layers=total_layers)
         if parsed is not None:
             dies.append(parsed)
     if not dies:
@@ -169,21 +194,35 @@ def summarize_window(window_dir: Path, label: str) -> dict:
         "upper_bound_eplb_ceiling_pct": round((1.0 / max(1.0 - upper_straggler_frac, 1e-6) - 1.0) * 100.0, 2),
     }
 
-    return {
+    step_sources = sorted({d["est_steps_source"] for d in dies})
+    mean_step_ms = round(mean_step_us / 1000.0, 3)
+    res = {
         "label": label,
         "dies": len(dies),
+        "moe_layers": moe_layers,
+        "total_layers": total_layers,
         "est_steps_median": round(statistics.median(d["est_steps"] for d in dies), 2),
-        "step_kernel_sum_mean_ms": round(mean_step_us / 1000.0, 3),
+        "est_steps_source": step_sources[0] if len(step_sources) == 1 else ",".join(step_sources),
+        "step_kernel_sum_mean_ms": mean_step_ms,
         "step_kernel_sum_max_ms": round(max_step_us / 1000.0, 3),
         "categories": cats_sorted,
         "top_ops": top_ops,
         "amdahl_eplb_model": amdahl,
     }
+    if wall_tpot_ms is not None and wall_tpot_ms > 0:
+        res["wall_tpot_ms"] = round(wall_tpot_ms, 3)
+        res["kernel_sum_over_wall_ratio"] = round(mean_step_ms / wall_tpot_ms, 3)
+    return res
 
 
 def render_markdown(results: list[dict]) -> str:
     lines = [
         "# Ascend 910C GLM-5.3 EP64 Operator-Level Decode Attribution & EPLB Amdahl Ceiling",
+        "",
+        "> **Methodological Notes**:",
+        "> 1. Step normalization divides `MoeLowLatencyDispatchV2`/`CombineV2` counts by `moe_layers` (75) and falls back to `SparseFlashAttention / total_layers` (78).",
+        "> 2. `kernel-sum` aggregates kernel execution durations across all NPU streams (`SGLANG_NPU_USE_MULTI_STREAM=1`), so it may exceed wall-clock TPOT when streams overlap and does not capture host launch/sync bubbles.",
+        "> 3. Cross-rank `Max/Mean` from aggregated `op_statistic.csv` reflects `max_r sum_l T_{l,r}` rather than per-layer barrier sum `sum_l max_r T_{l,r}`, so it represents a Jensen lower bound on per-layer straggler skew (per-layer tail wait partially manifests inside `DeepEP All2All Combine`).",
         "",
     ]
     for r in results:
@@ -228,16 +267,34 @@ def render_markdown(results: list[dict]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze EP64 Ascend msprof operator breakdowns")
     parser.add_argument("--window", action="append", required=True, help="label=path/to/profiler_window_dir")
+    parser.add_argument("--moe-layers", type=int, default=75, help="Number of MoE layers per decode step (default: 75)")
+    parser.add_argument("--total-layers", type=int, default=78, help="Total decoder layers per decode step (default: 78)")
+    parser.add_argument("--wall-tpot", action="append", default=[], help="Optional label=wall_tpot_ms for kernel-sum vs wall-clock reconciliation")
     parser.add_argument("--out-md", required=True)
     parser.add_argument("--out-json", required=True)
     args = parser.parse_args()
+
+    wall_map: dict[str, float] = {}
+    for wspec in args.wall_tpot:
+        if "=" in wspec:
+            wl, wv = wspec.split("=", 1)
+            wall_map[wl.strip()] = float(wv.strip())
 
     results = []
     for spec in args.window:
         if "=" not in spec:
             raise ValueError(f"Expected label=dir, got {spec!r}")
         label, path_s = spec.split("=", 1)
-        results.append(summarize_window(Path(path_s), label.strip()))
+        lbl = label.strip()
+        results.append(
+            summarize_window(
+                Path(path_s),
+                lbl,
+                moe_layers=args.moe_layers,
+                total_layers=args.total_layers,
+                wall_tpot_ms=wall_map.get(lbl),
+            )
+        )
 
     Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out_json).write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

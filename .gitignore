@@ -15,3 +15,7 @@ Thumbs.db
 runs/
 profiler/
 tmp/
+patches/sglang/expert_location_updater.py
+patches/sglang/eplb_manager.py
+patches/sglang/mla.py
+patches/sglang/*.orig

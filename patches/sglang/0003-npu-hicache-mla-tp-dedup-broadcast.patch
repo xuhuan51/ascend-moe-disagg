@@ -36,10 +36,15 @@
              device_pools = (self.device_pool, *self.mtp_draft_device_pools)
              self.packed_device_data_ptrs = torch.cat(
                  [pool.data_ptrs for pool in device_pools]
-@@ -114,6 +127,184 @@
+@@ -114,6 +127,202 @@
              ]
          self._init_write_back_staging_buffers()
  
++        if self._mla_tp_dedup:
++            # Pre-allocate ~225 MB chunked HCCS broadcast staging buffers deterministically
++            # during host-pool initialization instead of lazily at first H2D under tight HBM.
++            self._ensure_mla_bcast_buffers(self.device_pool)
++
 +    def _init_npu_mla_tp_dedup(
 +        self,
 +        *,
@@ -66,8 +71,9 @@
 +        if attn_tp is None or attn_tp.world_size <= 1:
 +            return
 +        # Reuse existing attn_tp.device_group (0 extra HCCL HBM buffers, 0 extra HW streams).
-+        # Broadcasts are serialized onto default_stream via NPU events so they never collide
-+        # with compute-stream AllReduce on the same communicator.
++        # Synchronization contract: broadcasts are serialized onto default_stream via NPU events;
++        # callers MUST NOT invoke H2D loads concurrently with unserialized compute-stream attn_tp
++        # collectives (otherwise cross-rank collective enqueue order on the shared HCCL group can deadlock).
 +        self._mla_tp_dedup = True
 +        self._mla_tp_rank = attn_tp.rank_in_group
 +        self._mla_tp_root_rank = attn_tp.ranks[0]
@@ -85,26 +91,26 @@
 +            )
 +
 +    def _ensure_mla_bcast_buffers(self, device_pool: MLATokenToKVPool) -> None:
-+        if self._bcast_k_flat is not None:
-+            return
 +        dev_k = device_pool.k_buffer
 +        dev_v = device_pool.v_buffer
 +        dev_idx = device_pool.index_k_buffer
 +        layers = dev_k.shape[0]
 +        cp = self._mla_bcast_chunk_pages
 +        ps = self.page_size
-+        self._bcast_k_flat = torch.empty(
-+            layers * cp * ps * dev_k.shape[-1], dtype=dev_k.dtype, device=dev_k.device
-+        )
-+        self._bcast_v_flat = torch.empty(
-+            layers * cp * ps * dev_v.shape[-1], dtype=dev_v.dtype, device=dev_v.device
-+        )
++        need_k = layers * cp * ps * dev_k.shape[-1]
++        need_v = layers * cp * ps * dev_v.shape[-1]
++        if self._bcast_k_flat is None or self._bcast_k_flat.numel() < need_k:
++            self._bcast_k_flat = torch.empty(need_k, dtype=dev_k.dtype, device=dev_k.device)
++        if self._bcast_v_flat is None or self._bcast_v_flat.numel() < need_v:
++            self._bcast_v_flat = torch.empty(need_v, dtype=dev_v.dtype, device=dev_v.device)
 +        if dev_idx is not None:
-+            self._bcast_idx_flat = torch.empty(
-+                layers * cp * ps * dev_idx.shape[-1],
-+                dtype=dev_idx.dtype,
-+                device=dev_idx.device,
-+            )
++            need_idx = layers * cp * ps * dev_idx.shape[-1]
++            if self._bcast_idx_flat is None or self._bcast_idx_flat.numel() < need_idx:
++                self._bcast_idx_flat = torch.empty(
++                    need_idx,
++                    dtype=dev_idx.dtype,
++                    device=dev_idx.device,
++                )
 +
 +    def _load_ascend_mla_tp_dedup(
 +        self,
@@ -131,9 +137,14 @@
 +        h2d_stream = torch.npu.current_stream()
 +        def_stream = torch.npu.default_stream(dev_k.device)
 +
-+        dev_page_ids = (
-+            device_indices.reshape(num_pages, ps)[:, 0] // ps
-+        ).to(device=dev_k.device, dtype=torch.int64, non_blocking=True)
++        pages_2d = device_indices.reshape(num_pages, ps)
++        if ps > 1:
++            assert bool((pages_2d[:, 0] % ps == 0).all()) and bool(
++                (pages_2d[:, -1] - pages_2d[:, 0] == ps - 1).all()
++            ), "HiCache MLA TP-Dedup requires contiguous page-aligned device_indices"
++        dev_page_ids = (pages_2d[:, 0] // ps).to(
++            device=dev_k.device, dtype=torch.int64, non_blocking=True
++        )
 +        dev_page_ids.record_stream(h2d_stream)
 +        dev_page_ids.record_stream(def_stream)
 +
@@ -164,7 +175,14 @@
 +        # Flatten (layers, pool_pages) -> dim=0 so torch_npu index_select/index_copy_ stay strictly
 +        # in-place on dim=0 (avoiding torch_npu's 3.2 GB full-buffer transpose copy on dim=1!).
 +        with torch.npu.stream(def_stream):
-+            self._ensure_mla_bcast_buffers(self.device_pool)
++            self._ensure_mla_bcast_buffers(device_pool)
++            assert dev_k.dtype == self._bcast_k_flat.dtype and dev_v.dtype == self._bcast_v_flat.dtype, (
++                f"HiCache MLA TP-Dedup dtype mismatch: {dev_k.dtype=} vs {self._bcast_k_flat.dtype=}"
++            )
++            if dev_idx is not None:
++                assert self._bcast_idx_flat is not None and dev_idx.dtype == self._bcast_idx_flat.dtype, (
++                    f"HiCache MLA TP-Dedup index dtype mismatch: {dev_idx.dtype=}"
++                )
 +            cp = self._mla_bcast_chunk_pages
 +            pool_pages = dev_k.shape[1]
 +            k_dim = dev_k.shape[-1]
@@ -221,7 +239,7 @@
      def get_contiguous_buf_infos(self):
          """Return (data_ptrs, data_lens, item_lens) in the same format as device pool,
          for registering host memory with the disaggregation transfer engine."""
-@@ -161,9 +352,21 @@
+@@ -161,9 +370,21 @@
          # Ascend-specific: Aligns with NPUMLATokenToKVPool layout
          # Separately allocate k_buffer and v_buffer for easier data transfer.
          elif self.layout == "page_first_kv_split":
@@ -244,7 +262,7 @@
                  self.page_size,
                  1,
              )
-@@ -191,6 +394,33 @@
+@@ -191,6 +412,33 @@
                      pin_memory=self.pin_memory,
                      allocator=self.allocator,
                  )
@@ -278,7 +296,7 @@
              # Return k_buffer to preserve original kv_buffer and data_refs init logic,
              # though Ascend doesn't use these parameters.
              return self.k_buffer
-@@ -326,18 +556,33 @@
+@@ -326,18 +574,33 @@
              if self.layout == "page_first_kv_split":
                  # Ascend-specific: transfer KV data for all layers when layer_id == 0
                  if device_layer_id == 0:
@@ -324,7 +342,7 @@
              else:
                  raise ValueError(f"Unsupported layout: {self.layout}")
          else:
-@@ -514,6 +759,8 @@
+@@ -514,6 +777,8 @@
                  raise ValueError(f"Unsupported layout: {self.layout}")
          elif io_backend == "kernel_ascend":
              if self.layout == "page_first_kv_split":
@@ -333,7 +351,7 @@
                  transfer_kv_dim_exchange(
                      device_indices=device_indices,
                      host_indices=host_indices,
-@@ -526,6 +773,20 @@
+@@ -526,6 +791,20 @@
                      page_size=self.page_size,
                      direction=TransferDirection.D2H,
                  )

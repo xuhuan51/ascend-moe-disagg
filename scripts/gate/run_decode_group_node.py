@@ -55,19 +55,27 @@ def mount(source, target, mode):
 mount(env["MODEL"], "/mnt", "ro")
 mount(env["WORK"], "/tmp/pd-study", "rw")
 eplb_patch = Path(env["WORK"]) / "patches/sglang/expert_location_updater.py"
-if env.get("DECODE_ENABLE_EPLB", "0") == "1" and eplb_patch.exists():
-    mount(
-        eplb_patch,
-        "/sgl-workspace/sglang/python/sglang/srt/eplb/expert_location_updater.py",
-        "ro",
-    )
 eplb_mgr_patch = Path(env["WORK"]) / "patches/sglang/eplb_manager.py"
-if env.get("DECODE_ENABLE_EPLB", "0") == "1" and eplb_mgr_patch.exists():
-    mount(
-        eplb_mgr_patch,
-        "/sgl-workspace/sglang/python/sglang/srt/eplb/eplb_manager.py",
-        "ro",
-    )
+if env.get("DECODE_ENABLE_EPLB", "0") == "1":
+    missing_eplb = [p for p in (eplb_patch, eplb_mgr_patch) if not p.exists()]
+    if missing_eplb and env.get("ALLOW_UNPATCHED_EPLB", "0") != "1":
+        raise FileNotFoundError(
+            "DECODE_ENABLE_EPLB=1 requires materialized Ascend EPLB patches "
+            f"({', '.join(str(p) for p in missing_eplb)}). Run scripts/prepare_patches.sh "
+            "first (or set ALLOW_UNPATCHED_EPLB=1 only if the container already includes PR #60808)."
+        )
+    if eplb_patch.exists():
+        mount(
+            eplb_patch,
+            "/sgl-workspace/sglang/python/sglang/srt/eplb/expert_location_updater.py",
+            "ro",
+        )
+    if eplb_mgr_patch.exists():
+        mount(
+            eplb_mgr_patch,
+            "/sgl-workspace/sglang/python/sglang/srt/eplb/eplb_manager.py",
+            "ro",
+        )
 for path in devices:
     mount(path, path, "rw")
 for path in map(Path, ("/usr/local/Ascend/driver", "/usr/local/Ascend/firmware", "/usr/local/dcmi",
@@ -80,6 +88,9 @@ for name, dst in (("ascend", "/root/ascend"), ("memfabric", "/var/log/memfabric_
     src.mkdir()
     mount(src, dst, "rw")
 cache = env.get("NPU_COMPILE_CACHE", "/tmp/glm53-npu-cache")
+cache_tag = env.get("NPU_COMPILE_CACHE_TAG", "").strip()
+if cache_tag:
+    cache = f"{cache}-{cache_tag}"
 Path(cache).mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
     for name in ("ascend", "triton"):
@@ -93,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix=f"ep32-enroot-{job}-") as runtime:
         "GLOO_SOCKET_IFNAME": iface, "HCCL_SOCKET_IFNAME": iface, "HCCL_IF_IP": ip, "SGLANG_HOST_IP": ip,
         "HCCL_BUFFSIZE": "1536",
         "DEEPEP_HCCL_BUFFSIZE": "1024", "HCCL_OP_EXPANSION_MODE": "AIV",
-        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + 500 + (group_rank * 4 + rank) * 30),
+        "HCCL_IF_BASE_PORT": str(42000 + (int(job) % 20) * 1000 + 560 + (group_rank * 4 + rank) * 20),
         "HCCL_CONNECT_TIMEOUT": "1800", "HCCL_EXEC_TIMEOUT": "1800",
         "ASCEND_RT_VISIBLE_DEVICES": ",".join(str(i) for i in range(16)),
         "TE_PARALLEL_COMPILER": "8", "MAX_COMPILE_CORE_NUMBER": "8", "CANN_KNOWLEDGE_BANK_PROCESS_NUM": "4",
