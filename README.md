@@ -225,13 +225,14 @@ python scripts/analysis/plot_v1_hardened_charts.py --docs-dir docs/figures --res
 │   ├── bench/                                       # 分词校准 Realistic 压测、Poisson QPS 扫描与离线 AgentX 生成器
 │   ├── telemetry/                                   # L3 专家热点探针、L4 5s 遥测与 P3 全 64-Die Profiler 探针
 │   └── analysis/                                    # 汇总审计、P3 75/78 层算子归因分析器与图表渲染器
-├── tests/test_benchmark_suite.py                    # 25 项全流程回归与契约单测
+├── tests/test_benchmark_suite.py                    # 28 项全流程回归与契约单测
 └── results/
     ├── fair_pd_vs_nonpd_4n_8n.{md,csv}              # 同卡数 4N(64D) & 8N(128D) PD vs Non-PD 公平对照
-    ├── stage4_16n_topology_sla_and_agentx409.{md,csv} # 16N 三拓扑 SLA Goodput 与 AgentX 409/409 终验
-    ├── p3_ep64_operator_attribution.{md,json}       # 全 64-Die msprof 算子归因与冗余专家 HBM 带宽税
+    ├── stage4_16n_topology_sla_and_agentx409.{md,csv} # 16N 四臂受控对照、稳态 SLA 与全员 AgentX 409/409 终验
+    ├── p3_ep64_operator_attribution.{md,json}       # 全 64-Die msprof 三臂算子归因与 RED0/RED64 因果对照
     ├── hicache_mtp_regression_1n.json               # TP4/8/16 21/21 byte-exact + 750B 真实语料回归
-    ├── s{1,2,2b,3}_16n_*_summary.json               # 16N 四轮原始脱敏汇总 JSON
+    ├── agentx_raw_audit/                            # 四臂完整 409/409 (194,545 tok) 脱敏逐请求审计 JSONL
+    ├── s{1,2,2b,3,4}_16n_*_summary.json             # 16N 七轮原始脱敏汇总 JSON
     └── stage{1,2,3}_*.{md,csv,json}                 # 早期扩展基线、消融与离线饱和历史归档
 ```
 
