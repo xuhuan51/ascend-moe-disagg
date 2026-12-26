@@ -95,68 +95,76 @@ def plot_fig11_fair_pd(out_path: Path):
 
 
 def plot_fig12_16n_topology(out_path: Path):
-    fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.8))
+    fig, axes = plt.subplots(1, 3, figsize=(16.8, 5.0), gridspec_kw={"width_ratios": [1.15, 1.0, 1.15]})
     c_4p = "#64748b"
-    c_8p = "#059669"
+    c_8p_clean = "#0ea5e9"
     c_12p = "#2563eb"
+    c_8p_full = "#059669"
 
-    # Panel A: 16N Saturation Throughput across 16K/1K, 8K/1K, 4K/4K (zero 2K/1K)
+    # Panel A: Controlled Single-Variable Clean 3-Topology Saturation (zero confounders)
     ax = axes[0]
     wls = ["16K/1K\nc=128", "8K/1K\nc=128", "8K/1K\nc=256", "4K/4K\nc=128"]
     v4 = [428.4, 778.4, 901.5, 1483.2]
-    v8 = [525.5, 733.6, 750.4, 1567.3]
+    v8c = [726.9, 1061.2, 1445.1, 1487.0]
     v12 = [703.4, 1000.8, 1307.7, 1484.3]
     x = np.arange(len(wls))
     w = 0.26
-    ax.bar(x - w, v4, w, label="4P12D (4P+3xEP64)", color=c_4p)
-    ax.bar(x, v8, w, label="8P8D Full-Stack MTP", color=c_8p)
-    ax.bar(x + w, v12, w, label="12P4D (12P+1xEP64)", color=c_12p)
+    ax.bar(x - w, v4, w, label="4P12D Clean", color=c_4p)
+    ax.bar(x, v8c, w, label="8P8D Clean (#16009)", color=c_8p_clean)
+    ax.bar(x + w, v12, w, label="12P4D Clean", color=c_12p)
     for i in range(len(wls)):
-        ax.text(x[i] - w, v4[i] + 25, f"{v4[i]:.0f}", ha="center", va="bottom", fontsize=7.8)
-        ax.text(x[i], v8[i] + 25, f"{v8[i]:.0f}", ha="center", va="bottom", fontsize=7.8)
-        ax.text(x[i] + w, v12[i] + 25, f"{v12[i]:.0f}", ha="center", va="bottom", fontsize=7.8)
-    ax.set_xticks(x, wls)
+        ax.text(x[i] - w, v4[i] + 24, f"{v4[i]:.0f}", ha="center", va="bottom", fontsize=7.6)
+        ax.text(x[i], v8c[i] + 24, f"{v8c[i]:.0f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#0369a1")
+        ax.text(x[i] + w, v12[i] + 24, f"{v12[i]:.0f}", ha="center", va="bottom", fontsize=7.6)
+    ax.set_xticks(x, wls, fontsize=8.5)
     ax.set_ylabel("Saturation Output (tok/s)")
-    ax.set_title("(a) 256-Die Saturation (Zero 2K/1K)")
+    ax.set_title("(a) Controlled Clean 3-Topology Saturation")
     ax.set_ylim(0, 1820)
-    ax.legend(frameon=False, fontsize=8.5, loc="upper left")
+    ax.legend(frameon=False, fontsize=8.2, loc="upper left")
 
-    # Panel B: Best Observed 8s/50ms SLA Goodput (Poisson QPS sweeps)
+    # Panel B: Sustained Steady-State (dispatch >= 3x E2E) vs Short-Burst 8K/1K SLA Goodput
     ax = axes[1]
-    regimes = ["16K/1K\nPoisson", "8K/1K\nPoisson", "4K/4K\nPoisson"]
-    g4 = [0.076, 0.177, 0.183]
-    g8 = [0.000, 0.260, 0.213]
-    g12 = [0.163, 0.496, 0.137]
-    x = np.arange(len(regimes))
-    ax.bar(x - w, g4, w, label="4P12D", color=c_4p)
-    ax.bar(x, g8, w, label="8P8D Full-Stack MTP", color=c_8p)
-    ax.bar(x + w, g12, w, label="12P4D", color=c_12p)
-    for i in range(len(regimes)):
-        ax.text(x[i] - w, g4[i] + 0.012, f"{g4[i]:.3f}", ha="center", va="bottom", fontsize=8)
-        ax.text(x[i], g8[i] + 0.012, f"{g8[i]:.3f}", ha="center", va="bottom", fontsize=8)
-        ax.text(x[i] + w, g12[i] + 0.012, f"{g12[i]:.3f}", ha="center", va="bottom", fontsize=8, fontweight="bold" if g12[i] > max(g4[i], g8[i]) else "normal")
-    ax.set_xticks(x, regimes)
-    ax.set_ylabel("Peak 8s/50ms SLA Goodput (req/s)")
-    ax.set_title("(b) Production SLA Goodput by Workload")
-    ax.set_ylim(0, 0.59)
-    ax.legend(frameon=False, fontsize=8.5, loc="upper right")
+    labels = ["8P8D Clean\n1.0 QPS Steady\n(N=220)", "8P8D Clean\n1.5 QPS Steady\n(N=330)", "12P4D Clean\n1.5 QPS Burst\n(N=64, #15236)", "12P4D Clean\n1.5 QPS Steady\n(N=330, #16011)"]
+    gp_vals = [0.880, 0.853, 1.125, 0.005]
+    bar_colors = [c_8p_clean, c_8p_clean, "#93c5fd", "#dc2626"]
+    x = np.arange(len(labels))
+    ax.bar(x, gp_vals, 0.56, color=bar_colors)
+    notes = [
+        "0.880\n(82.7% SLA\nTPOT 47.4ms)",
+        "0.853\n(52.4% SLA\nTPOT 46.8ms)",
+        "1.125*\n(75.0% burst\nTPOT 47.3ms)",
+        "0.005\n(0.3% SLA!\nTPOT 57.6ms)",
+    ]
+    for i, (v, note) in enumerate(zip(gp_vals, notes)):
+        col = "#dc2626" if i == 3 else ("#0369a1" if i < 2 else "#475569")
+        ax.text(x[i], v + 0.03, note, ha="center", va="bottom", fontsize=7.6, fontweight="bold" if i != 2 else "normal", color=col)
+    ax.set_xticks(x, labels, fontsize=7.6)
+    ax.set_ylabel("8s/50ms SLA Goodput (req/s)")
+    ax.set_title("(b) 8K/1K: Steady-State Exposes 12P4D Cliff")
+    ax.set_ylim(0, 1.48)
 
-    # Panel C: AgentX 32K (Full 409/409 vs 1020s-Capped Baselines)
+    # Panel C: Matched Uncensored 4-Arm AgentX 32K (ALL 409/409 Strict OK, 194,545 out tok)
     ax = axes[2]
-    topos = ["4P12D Clean\n(233/409, 1020s cap)", "12P4D Clean\n(279/409, 1020s cap)", "8P8D Full-Stack\nFIXED (409/409)"]
-    tps = [100.4, 116.4, 172.0]
-    gp = [0.052, 0.076, 0.279]
+    topos = ["4P12D\nClean\n(#16010)", "8P8D\nClean\n(#16009)", "12P4D\nClean\n(#16011)", "8P8D\nFull-Stack\n(#15304)"]
+    tps = [78.8, 86.4, 87.2, 172.0]
+    gp = [0.038, 0.053, 0.051, 0.279]
     x = np.arange(len(topos))
-    bars = ax.bar(x, tps, 0.52, color=[c_4p, c_12p, c_8p])
+    ax.bar(x, tps, 0.54, color=[c_4p, c_8p_clean, c_12p, c_8p_full])
     for i, (t, g) in enumerate(zip(tps, gp)):
-        ax.text(x[i], t + 4, f"{t:.1f} tok/s\nSLA: {g:.3f} req/s", ha="center", va="bottom", fontsize=8.5,
-                fontweight="bold" if i == 2 else "normal", color="#047857" if i == 2 else "#1e293b")
-    ax.set_xticks(x, topos, fontsize=8.5)
+        extra = f"\n(1.99x tps | 5.26x GP)" if i == 3 else ""
+        ax.text(
+            x[i], t + 4,
+            f"{t:.1f} tok/s\nGP: {g:.3f} req/s{extra}",
+            ha="center", va="bottom", fontsize=7.8,
+            fontweight="bold" if i == 3 else "normal",
+            color="#047857" if i == 3 else "#1e293b",
+        )
+    ax.set_xticks(x, topos, fontsize=8.3)
     ax.set_ylabel("AgentX 32K Output (tok/s)")
-    ax.set_title("(c) AgentX 32K (Full 409 vs 1020s Cap)")
-    ax.set_ylim(0, 215)
+    ax.set_title("(c) Matched Uncensored AgentX (All 409/409)")
+    ax.set_ylim(0, 232)
 
-    fig.suptitle("16-Node (256-Die) Deployment Regimes: Finite-Burst Poisson SLA & AgentX 32K", fontsize=13, fontweight="bold", y=1.02)
+    fig.suptitle("16-Node (256-Die) Controlled Audit: Clean 3-Topology Saturation, Steady-State SLA Cliff & Matched 409/409 AgentX", fontsize=12.4, fontweight="bold", y=1.02)
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")

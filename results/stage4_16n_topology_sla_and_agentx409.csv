@@ -39,3 +39,16 @@ job_id,group,topology,stage,workload,mode,concurrency_or_qps,ok,total,output_tok
 15236,S3_16n_12p4d_sla_sweep,12P4D,rate_A5_4k4k_qps_qps0p25,4K/4K,poisson,0.25,24,24,306.9,1.82,3.13,47.15,47.19,1.000,0.075,0.958
 15236,S3_16n_12p4d_sla_sweep,12P4D,rate_A5_4k4k_qps_qps0p5,4K/4K,poisson,0.50,32,32,561.9,1.82,4.82,47.43,47.51,1.000,0.137,0.875
 15236,S3_16n_12p4d_sla_sweep,12P4D,agentx_replay,AgentX_32K,dag,w=96,279,282,116.4,14.58,35.37,47.22,48.21,0.277,0.076,0.113
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,anchor_A1_8k1k_c128,8K/1K,anchor,c=128,128,128,1061.2,37.91,74.23,46.78,48.16,0.008,0.008,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,anchor_A1_8k1k_c256,8K/1K,anchor,c=256,256,256,1445.1,59.56,129.49,50.37,53.94,0.031,0.044,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,anchor_A4_16k1k_c128,16K/1K,anchor,c=128,128,128,726.9,62.90,127.71,46.37,47.67,0.000,0.000,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,anchor_A5_4k4k_c128,4K/4K,anchor,c=128,128,128,1487.0,16.93,40.49,80.27,82.70,0.000,0.000,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,rate_A1_8k1k_steady_qps1,8K/1K,poisson_steady,1.00,220,220,861.4,5.92,11.43,47.38,48.04,0.827,0.880,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,rate_A1_8k1k_steady_qps1p5,8K/1K,poisson_steady,1.50,330,330,1280.6,7.48,19.71,46.85,48.50,0.524,0.853,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,rate_A4_16k1k_qps_qps0p5,16K/1K,poisson,0.50,32,32,252.9,8.74,19.89,46.45,46.87,0.500,0.123,0.000
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,rate_A5_4k4k_qps_qps0p5,4K/4K,poisson,0.50,32,32,570.0,1.82,4.86,46.60,46.73,1.000,0.139,0.812
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,rate_A5_4k4k_qps_qps0p75,4K/4K,poisson,0.75,48,48,757.4,1.84,4.75,46.99,47.21,1.000,0.185,0.646
+16009,S4_16n_8p8d_clean_ctrl,8P8D_Clean,agentx_replay,AgentX_32K,dag,w=96,409,409,86.4,14.61,33.94,46.30,47.81,0.291,0.053,0.198
+16010,S4_16n_4p12d_agentx409,4P12D_Clean,agentx_replay,AgentX_32K,dag,w=96,409,409,78.8,14.50,65.35,46.30,47.74,0.227,0.038,0.161
+16011,S4_16n_12p4d_agentx409_steady,12P4D_Clean,rate_A1_8k1k_steady_qps1p5,8K/1K,poisson_steady,1.50,330,330,1292.7,6.62,17.54,57.60,59.30,0.003,0.005,0.000
+16011,S4_16n_12p4d_agentx409_steady,12P4D_Clean,agentx_replay,AgentX_32K,dag,w=96,409,409,87.2,14.10,35.60,47.10,47.86,0.276,0.051,0.174

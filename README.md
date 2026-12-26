@@ -27,7 +27,7 @@
 | 攻关方向 | 关键量化实证（真机实测） | 原始报告与数据 |
 | :--- | :--- | :--- |
 | **同卡数 PD vs Non-PD 公平对照**<br>*(4N 64D & 8N 128D)* | • `8K/1K` 泊松 `1.0 qps` 生产 SLA Goodput（`8s/50ms`）提升 **`12.4×`**（`100%` 达标 vs Non-PD `<10%`）<br>• `AgentX 32K` 输出吞吐 **`3.14×–3.37×`**，`TPOT P99` 压低 **`12.7×–29.6×`**<br>• 长上下文饱和锚点：`8K/1K c=128` **`+23.7%`**、`16K/1K c=64` **`+17.6%`** | [`fair_pd_vs_nonpd_4n_8n.md`](results/fair_pd_vs_nonpd_4n_8n.md) |
-| **16 机（256D）三拓扑 SLA 矩阵**<br>*(4P12D / 8P8D 全栈 / 12P4D)* | • **`12P4D`** 统治无缓存长输入：`16K/1K c=128` **`703.4 tok/s`**（`+64.2%`），`8K/1K 1.5 qps` 突发 Arrival Goodput **`1.125 req/s`**（raw `0.496`）<br>• **`4P12D`** 统治非 MTP 长输出：`4K/4K` 至 `0.75 qps` **三档 `100%` `8s/50ms` 突发 SLA**（`751.1 tok/s`，`TPOT P99 = 47.4 ms`）<br>• **`8P8D` 全栈（`#15304`）**：`AgentX 32K` **`409/409` 完成（0 报错、194,545 输出 token）**，**`172.0 tok/s`**、`TTFT P50 = 1.32 s`、`TPOT P50 = 29.74 ms`、`Goodput 0.279 req/s`（优于 `1020s` 截尾的 12P4D/4P12D，同 409 无截尾与 `8P8D Clean` 对照待补）；`4K/4K 1.0 qps` 达 **`952.5 tok/s`**（`91.7%` 突发 SLA） | [`stage4_16n_topology_sla_and_agentx409.md`](results/stage4_16n_topology_sla_and_agentx409.md) |
+| **16 机（256D）四臂受控矩阵与稳态 SLA**<br>*(4P12D / 8P8D Clean / 12P4D / 8P8D 全栈)* | • **单变量三拓扑 Clean 对照（`#16009` vs `#15109/#15236`）**：**`8P8D Clean`** 拿下全部饱和锚点第一（`8K/1K c=256` **`1,445.1 tok/s`**，`+10.5%` 超 `12P4D`、`+60.3%` 超 `4P12D`；`16K/1K c=128` **`726.9 tok/s`**）<br>• **稳态长窗口（`dispatch ≥ 3×E2E`）抓出短突发假象**：`8K/1K 1.5 qps`（`N=330`）下 `12P4D` 单 Decode 组超 `bs=64` 图边界，`TPOT` 恶化至 `57.6 ms`、SLA 从突发 `75.0%` 崩至 **`0.3%`**（`0.005 req/s`）；**`8P8D Clean`** 稳锁 `TPOT P99 = 48.5 ms`，稳态 Goodput 达 **`0.853–0.880 req/s`**（`1.0 qps` 达 `82.7%` 稳态 SLA）<br>• **四臂无截尾 `AgentX 32K`（全 `409/409` Strict OK、`194,545` tok）**：**`8P8D` 全栈（`#15304`）**达 **`172.0 tok/s`**、`TTFT P50 = 1.32 s`、`TPOT P50 = 29.74 ms`、`Goodput 0.279 req/s`——相对同拓扑 **`8P8D Clean`（`#16009`, `86.4 tok/s`, `0.053 req/s`）确定性提升 `1.99×` 吞吐 / `11.0×` TTFT / `5.26×` SLA Goodput**（相对三组 Clean 提升 **`1.97×–2.18×` 吞吐 / `5.26×–7.34×` SLA Goodput**） | [`stage4_16n_topology_sla_and_agentx409.md`](results/stage4_16n_topology_sla_and_agentx409.md) |
 | **P3 全 64-Die `msprof` 算子归因**<br>*(三臂受控对照实证冗余专家税)* | • `bs=64/DP` 三臂对照（`OFF #15098` vs **`RED0 #15809`** vs `RED64 #15044`）：<br>  - **`RED0` 纯重排（4 专家/Die）**：均衡度 `0.258 → 0.426`，**`GroupedMatmul` 零回归（`9.67 → 9.56 ms, -0.11 ms`）**，同时白拿走 `72%` 的 DeepEP 降幅（`-1.09 ms / -11.9%`）<br>  - **`RED64` 冗余扩展（5 专家/Die）**：均衡度 `0.556`、DeepEP+HCCL 降 `-2.11 ms`，但 **`GroupedMatmul` 跳涨 `+1.79 ms (+18.5%)`** 抵消 **85%** 通信红利（直接实证增量来自 `+64` 冗余专家扩展）<br>• 量化锚定 **`DeepEP + HCCL = 21%–37%`** 的下一代 TBO/SBO 重叠空间 | [`p3_ep64_operator_attribution.md`](results/p3_ep64_operator_attribution.md) |
 | **自研 `MLA TP-Dedup` HiCache**<br>*(上游 [PR #60873](https://github.com/sgl-project/sglang/pull/60873))* | • 锁页 Host KV 显存/内存直降 **`16×`**（`588 GB → 36.7 GB`），D2H 提速 **`3.61×`**，SDMA 恢复 `70×`<br>• `TP4 / TP8 / TP16` **21/21 byte-exact + 0 内存/HBM 泄漏**（`stress_vmpin_delta_mb = 0.0`）<br>• 750B 真实多领域非重复语料下 L2 重载提速 **`1.99×`**，MTP-3 真实平均接受长度 **`2.52`** | [`hicache_mtp_regression_1n.json`](results/hicache_mtp_regression_1n.json) |
 
@@ -90,17 +90,17 @@ flowchart LR
 
 ---
 
-### 2.2 16 机（256-Die）三拓扑选型决策矩阵与 `AgentX 32K` `409/409` 终验
+### 2.2 16 机（256-Die）四臂受控选型矩阵、稳态 SLA 悬崖与 `AgentX 32K` 全员 `409/409` 终验
 
-![16 机三拓扑 SLA Goodput 选型与 AgentX 32K 409/409 零空输出终验](docs/figures/fig12_16n_topology_sla_goodput.png)
+![16 机四臂受控对比：Clean 三拓扑饱和、稳态 SLA 悬崖与全员 409/409 AgentX 终验](docs/figures/fig12_16n_topology_sla_goodput.png)
 
-#### 256-Die 生产拓扑选型矩阵
+#### 256-Die 生产拓扑选型矩阵（单变量 Clean 对照 + 全栈剥离）
 
 | 业务场景 | 推荐拓扑与配置 | 实测核心表现 | 选型原因与边界 |
 | :--- | :--- | :--- | :--- |
-| **长输入 / 无缓存 Prefill 密集**<br>(`16K/1K`, `8K/1K`) | **`12P4D` Clean**<br>(`12P + 1×EP64`, `#15236`) | `16K/1K c=128`: **`703.4 tok/s`** (`+64.2%`)<br>`8K/1K 1.5 qps`: `75.0%` SLA, Arrival Goodput **`1.125 req/s`** (raw `0.496`) | 充沛 Prefill 算力 + 无 EAGLE Draft Prefill 额外开销 |
-| **长输出 / 非 MTP Decode 密集**<br>(`4K/4K` 稳态低抖动) | **`4P12D` Clean**<br>(`4P + 3×EP64`, `#15109`) | `4K/4K` `0.25 / 0.50 / 0.75 qps` **全 100% SLA**<br>峰值 **`751.1 tok/s`**, `TTFT P50 = 1.84 s`, `TPOT P99 = 47.4 ms` | 3 组独立 EP64 扛住长输出 KV 容量与尾延迟；不适合长输入 |
-| **多轮前缀复用 Agent (`AgentX 32K`)<br>& 开启 MTP-3 的长输出 (`4K/4K`)** | **`8P8D` 全栈合体**<br>(`8P + 2×EP64`, `#15304`) | **`AgentX 32K`: `409/409` 完成（0 报错）**, **`172.0 tok/s`**, `TTFT P50 = 1.32 s`, `TPOT P50 = 29.74 ms`, Goodput **`0.279 req/s`** *(对照组 4P12D/12P4D 在 1020s 截尾仅完成 233/279 条，同 409 无截尾复测待补)*<br>`4K/4K 1.0 qps`: **`952.5 tok/s`** (`91.7%` 突发 SLA, Arrival Goodput **`0.917 req/s`**) | HiCache TP-Dedup 消除大量重复 Prefill + MTP-3 压低 TPOT；`ctx=33024` + `max_total_tokens=34816` 根治 10/409 边界失败 |
+| **通用均衡负载 & 稳态长输入**<br>(`8K/1K`, `16K/1K`, `4K/4K`) | **`8P8D` Clean**<br>(`8P + 2×EP64`, `#16009`) | **三拓扑 Clean 饱和全胜**：`8K/1K c=256` **`1,445.1 tok/s`**（`+10.5%` 超 `12P4D`）、`16K/1K c=128` **`726.9 tok/s`**<br>**稳态 `8K/1K`（`N=220/330`, `dispatch ≥ 3×E2E`）**：`1.0 qps` **`82.7%` SLA（`0.880 req/s`）**、`1.5 qps` **`52.4%` SLA（`0.853 req/s`）**；`4K/4K 0.5/0.75 qps` 全 **`100%`** SLA | 双 EP64 Decode 扛住高并发稳态批大小，避免 `12P4D` 单 Decode 组在稳态 `1.5 qps` 下 `TPOT` 突破 `57.6 ms` 致 SLA 崩至 `0.3%` |
+| **短突发极低 TTFT / 低 QPS 超长输入**<br>(`16K/1K 0.5 qps` 短突发) | **`12P4D` Clean**<br>(`12P + 1×EP64`, `#15236 / #16011`) | `16K/1K 0.5 qps`: `TTFT P50 = 7.15 s`（`65.6%` 突发 SLA）；无缓存短突发 TTFT 最低 | 充沛 Prefill 算力；但单 Decode 组不适合高 QPS 持续稳态（`8K/1K 1.5 qps` 稳态 SLA 跌至 `0.3%`） |
+| **多轮前缀复用 Agent (`AgentX 32K`)<br>& 开启 MTP-3 的长输出 (`4K/4K`)** | **`8P8D` 全栈合体**<br>(`8P + 2×EP64`, `#15304`) | **四臂同负载 `409/409` Strict OK（全 `194,545` tok）**：**`172.0 tok/s`**（vs `8P8D Clean 86.4` / `4P12D 78.8` / `12P4D 87.2`，**`1.97×–2.18×`**）、`TTFT P50 = 1.32 s`（**`11.0×`↓**）、`TPOT P50 = 29.74 ms`（**`1.56×`↓**）、Goodput **`0.279 req/s`**（**`5.26×–7.34×`**）；`4K/4K 1.0 qps` 达 **`952.5 tok/s`**（`91.7%` 突发 SLA） | L2 `HiCache MLA TP-Dedup` 消除多轮 32K 重复 Prefill + `MTP-3` 压低 TPOT；`ctx=33024` + `max_total_tokens=34816` 根治边界失败 |
 
 > 历史早期饱和极限数据（含 `2K/1K c=768` 离线极限 `4,258.9 tok/s`）完整归档于 [`stage3_256die_fullstack.md`](results/stage3_256die_fullstack.md)。
 
@@ -157,11 +157,11 @@ flowchart LR
 
 为经得起外部同行评审与生产容量规划审计，本项目在脚本与报告中显式约束并披露以下边界（详见 [`docs/BENCHMARK_PROTOCOL.md`](docs/BENCHMARK_PROTOCOL.md)）：
 
-1. **Strict OK 完整性审计（零回退原则）**：逐条校验 `output_tokens_actual > 0` 且 `output_tokens_actual >= expected - 1`，剔除 HTTP 200 空输出或中途截断假成功；当 `strict_ok == 0` 时所有 SLA/吞吐置 `0`、延迟置 `None`（绝不回退 `http_ok`），当缺少逐请求日志时显式标记 `unverified_missing_raw`。`#15304 / #15109 / #15236` 的脱敏逐请求记录已归档至 [`results/agentx_raw_audit/`](results/agentx_raw_audit/)，独立复核 `#15304` 为 **`409/409` Strict OK（`empty=0, trunc=0`）**。
-2. **有限突发 Poisson 扫描 vs 稳态 SLA 容量**：短突发扫描（`N = 24..64`，`steady_state_qualified=False`）不足以独立证明长时稳态容量；脚本现同时输出 `dispatch_window_s`、`drain_dominated`、`steady_state_qualified`（`dispatch_window_s >= 3×E2E_P50`）与 `steady_goodput`，Stage 4 报告双口径并列展示。
-3. **Stage 4 变量控制与 AgentX 截尾透明披露**：
-   - `8P8D Full-Stack`（`#15150 / #15304`）同时开启 `HiCache + MLA TP-Dedup + EPLB-64 + MTP-3`，与 `4P12D / 12P4D Clean` 属于**全栈配置对比**而非纯 P/D 配比单变量对照；且早期 `realistic` 语料按 `1.3 tok/word` 估算使 `8P8D` 实际输入长了 `+17.4%`（脚本现已校准为 `1.53 tok/word` 并支持 `--tokenizer-path` 精确截断）。验证纯 P/D 配比效应需补跑 **`8P8D Clean Baseline`**。
-   - `AgentX 32K` 中 `4P12D`（`233/409`）与 `12P4D`（`279/409`）受 `1,020 s` 停止发包上限截尾，故现结果证明 `8P8D` 全栈在本次实测中显著更优，但不作为同 409 无截尾条件下的确定性倍数结论。
+1. **Strict OK 完整性审计（零回退原则）**：逐条校验 `output_tokens_actual > 0` 且 `output_tokens_actual >= expected - 1`，剔除 HTTP 200 空输出或中途截断假成功；当 `strict_ok == 0` 时所有 SLA/吞吐置 `0`、延迟置 `None`（绝不回退 `http_ok`），当缺少逐请求日志时显式标记 `unverified_missing_raw`。四臂完整 `AgentX 32K`（`#16010 / #16009 / #16011 / #15304`）及历史截尾记录的脱敏逐请求 JSONL 已全部归档至 [`results/agentx_raw_audit/`](results/agentx_raw_audit/)，独立复核四臂均为 **`409/409` Strict OK（`empty=0, trunc=0`, `194,545` output tokens）**。
+2. **稳态开环 SLA 容量（`dispatch_window_s >= 3×E2E_P50`）vs 有限突发扫描**：脚本区分短突发（`steady_state_qualified=False`）与稳态开环扫描（`steady_state_qualified=True`），输出 `dispatch_window_s`、`drain_dominated` 与 `steady_goodput`。`#16009 / #16011` 的 `N=220/330`（`dispatch ≈ 202–206 s ≥ 3×E2E_P50`）实测证明了稳态测试的必要性：短突发下 `12P4D` 看似达 `75.0%` SLA，稳态下因单 Decode 组超 `bs=64` 悬崖实跌至 `0.3%`，而 `8P8D Clean` 稳守 `0.853–0.880 req/s`。
+3. **单变量控制与全栈剥离闭环**：
+   - `4P12D`（`#15109 / #16010`）、**`8P8D Clean`（`#16009`）** 与 `12P4D`（`#15236 / #16011`）在完全一致的 Clean 配置与相同输入长度下完成三拓扑单变量对照；`8P8D Clean`（`#16009`）vs `8P8D Full-Stack`（`#15150 / #15304`）在同拓扑上剥离全栈优化收益与无缓存 MTP Draft Prefill 代价。
+   - 早期 `#15150 / #15304` 的 `--corpus-mode realistic` 合成提示比 `calibrated` 长 `+17.4%`（已在报告注明，且脚本现已校准为 `1.53 tok/word` 并支持 `--tokenizer-path` 精确截断）；`AgentX 32K` 四臂均为真实同一份 409 条轨迹，输入输出 token 零偏差。
 4. **P3 `msprof` 归因口径与因果边界**：步数归一严格按 `MoeLowLatencyDispatchV2 ÷ 75`（回退 `SparseFlashAttention ÷ 78`）并对 `communication_statistic` 去重；`kernel-sum` 受多流重叠影响**不等于**真实 Decode Step 关键路径耗时，聚合 `op_statistic.csv` 跨层 `Max/Mean` 属于 Jensen 下界；`#15809`（`REDUNDANT=0`）三臂对照已直接实证 `+1.79 ms` `GroupedMatmul` 增量由 `4 → 5` 冗余专家扩展引入，其内部 HBM 访存流量 vs 算子调度开销拆分仍待 PMU 访存计数与单步激活专家统计进一步量化。
 
 ---
@@ -237,10 +237,10 @@ python scripts/analysis/plot_v1_hardened_charts.py --docs-dir docs/figures --res
 
 ### 6.2 下一阶段演进路线与待补真机闭环清单
 
+- [x] **P0 16 机单变量对照 + 全员无截尾 `AgentX 409/409` + 逐请求留证（`#16009 / #16010 / #16011 / #15304`）**：`8P8D Clean` 在同配置同长度下完成三拓扑单变量对照，四臂全部跑完 `409/409` Strict OK（`194,545` output tokens，0 截断 0 空输出）并归档全部脱敏逐请求 JSONL。
+- [x] **P1 稳态开环 SLA Goodput 闭环（`#16009 / #16011`）**：在 `dispatch_window_s ≈ 202–206 s ≥ 3×E2E_P50`（`N=220/330`）稳态开环压测下验证 `8P8D Clean` `0.853–0.880 req/s` 稳态容量，并捕获 `12P4D` 单 Decode 组稳态 TPOT 悬崖（`75.0%` 突发 → `0.3%` 稳态）。
 - [x] **全套最新补丁（`0001 / 0002 / 0003`）真机回归闭环**：`#15444`（`0003` 21/21 byte-exact + 750B E2E）与 `#15808 / #15809`（`0001` 流级同步 + `0002` 对称环形 prewarm，64-Die 连续 8 轮 + 3 轮在线热迁移零挂死）全部通过。
 - [x] **零冗余纯重排 Online EPLB（`REDUNDANT=0`）对照实证（`#15809`）**：三臂对照（`OFF / RED0 / RED64`）实证 `RED0` 零 `GroupedMatmul` 回归（`9.67 → 9.56 ms`）并拿走 `72%` DeepEP 通信收益（`-1.09 ms`），锁定 `+1.79 ms` 增量因果归属 `+64` 冗余专家扩展；后续可补充 HBM PMU 计数细拆内部微架构成分。
-- [ ] **P0 16 机真机对照闭环（`8P8D Clean Baseline` + 无截尾 `AgentX 409/409`）**：待 16 机空闲时，在相同优化配置与 `--tokenizer-path` 精确输入长度下补测 `8P8D Clean`，并统一 `AGENTX_MAX_DURATION_S=7200` 跑完 `4P12D / 8P8D Clean / 12P4D` 完整 `409/409` 请求且归档脱敏 `responses.jsonl`。
-- [ ] **P1 长窗口稳态 SLA Goodput 扫描**：执行 `dispatch_window_s >= 3×E2E_P50` 的长时 Poisson 稳态到达率压测。
 - [ ] **EP64 Decode TBO / SBO 计算通信重叠（#1 收益点）**：覆盖占 Decode 步长 **`21%–37%`** 的 `DeepEP Dispatch/Combine` 与 `TP/DP HCCL` 通信耗时。
 - [ ] **无缓存长输入下的 MTP 退化治理**：探索按前缀命中率/输入长度路由分流（无缓存长输入走无 MTP 池，多轮 Agent 与长输出走 MTP 池）或 Decode-only Draft 初始化。
 - [ ] **面向生产流量的动态 P/D 弹性池化**：基于 L2 `num_queue_reqs` / `prefill_inflight_queue_reqs` 实现细粒度 P/D 角色弹性扩缩容，打破静态配比边界。

@@ -1,0 +1,1332 @@
+{
+  "group": "S4_16n_8p8d_clean_ctrl",
+  "workers_count": {
+    "prefill": 8,
+    "decode": 2
+  },
+  "stages": [
+    {
+      "stage": "smoke",
+      "stats": {
+        "total_requests": 3,
+        "completed_requests": 3,
+        "success_count": 3,
+        "strict_ok_count": 3,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 17.044707554858178,
+        "total_input_tokens": 39,
+        "total_output_tokens": 48,
+        "output_tok_per_s": 2.8161234122388197,
+        "req_per_s": 0.17600771326492623,
+        "goodput_2s_100ms_req_per_s": 0.05866923775497541,
+        "goodput_2s_50ms_req_per_s": 0.05866923775497541,
+        "goodput_8s_50ms_req_per_s": 0.11733847550995082,
+        "goodput_2s_80ms_req_per_s": 0.05866923775497541,
+        "goodput_8s_80ms_req_per_s": 0.11733847550995082,
+        "sla_pass_rate_2s_50ms": 0.3333333333333333,
+        "sla_pass_rate_8s_50ms": 0.6666666666666666,
+        "ttft_p50_s": 4.22027503605932,
+        "ttft_p95_s": 8.392676945822313,
+        "ttft_p99_s": 8.763557115579024,
+        "tpot_p50_ms": 48.72524614135424,
+        "tpot_p95_ms": 55.21002787786225,
+        "tpot_p99_ms": 55.78645292110741,
+        "e2e_p50_s": 4.951267782133073,
+        "e2e_p95_s": 9.220929070143029,
+        "errors_sample": []
+      },
+      "metrics_before": {
+        "p1": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p2": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode": {
+          "stages": {
+            "decode_transferred": {
+              "count": 16.0,
+              "sum": 140.87549576815218
+            },
+            "decode_waiting": {
+              "count": 16.0,
+              "sum": 0.070412443485111
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p3": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p4": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 133.11216686759144
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.467503614258021
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p5": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 137.80041922675446
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.4562473190017045
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p6": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 135.94702419824898
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.614932894706726
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p7": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p8": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode1": {
+          "stages": {
+            "decode_transferred": {
+              "count": 16.0,
+              "sum": 142.52521837456152
+            },
+            "decode_waiting": {
+              "count": 16.0,
+              "sum": 0.07832147972658277
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        }
+      },
+      "metrics_after": {
+        "p1": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p2": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 133.19088387629017
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.497253861743957
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode": {
+          "stages": {
+            "decode_transferred": {
+              "count": 16.0,
+              "sum": 140.87549576815218
+            },
+            "decode_waiting": {
+              "count": 16.0,
+              "sum": 0.070412443485111
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p3": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p4": {
+          "stages": {
+            "prefill_forward": {
+              "count": 48.0,
+              "sum": 146.4976085680537
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 48.0,
+              "sum": 79.0206966032274
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p5": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 137.80041922675446
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.4562473190017045
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p6": {
+          "stages": {
+            "prefill_forward": {
+              "count": 16.0,
+              "sum": 135.94702419824898
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 16.0,
+              "sum": 4.614932894706726
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p7": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p8": {
+          "stages": {},
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode1": {
+          "stages": {
+            "decode_transferred": {
+              "count": 16.0,
+              "sum": 142.52521837456152
+            },
+            "decode_waiting": {
+              "count": 16.0,
+              "sum": 0.07832147972658277
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        }
+      },
+      "rows": [
+        {
+          "request_id": "smoke-1",
+          "http": 200,
+          "prompt_tokens_actual": 13,
+          "output_tokens_actual": 16,
+          "finish_reason": {
+            "type": "length",
+            "length": 16
+          },
+          "ttft_s": 8.856277158018202,
+          "tpot_s": 0.0559305591819187,
+          "e2e_s": 9.695335879921913,
+          "chunk_count": 16,
+          "chunk_itl_p50_s": 0.039563487749546766,
+          "chunk_itl_p95_s": 0.15992388371378183,
+          "ok": true
+        },
+        {
+          "request_id": "smoke-2",
+          "http": 200,
+          "prompt_tokens_actual": 10,
+          "output_tokens_actual": 16,
+          "finish_reason": {
+            "type": "length",
+            "length": 16
+          },
+          "ttft_s": 4.22027503605932,
+          "tpot_s": 0.04872524614135424,
+          "e2e_s": 4.951267782133073,
+          "chunk_count": 16,
+          "chunk_itl_p50_s": 0.03987150266766548,
+          "chunk_itl_p95_s": 0.08061565877869711,
+          "ok": true
+        },
+        {
+          "request_id": "smoke-3",
+          "http": 200,
+          "prompt_tokens_actual": 16,
+          "output_tokens_actual": 16,
+          "finish_reason": {
+            "type": "length",
+            "length": 16
+          },
+          "ttft_s": 1.6834479430690408,
+          "tpot_s": 0.047611652066310246,
+          "e2e_s": 2.397716028150171,
+          "chunk_count": 16,
+          "chunk_itl_p50_s": 0.039445728063583374,
+          "chunk_itl_p95_s": 0.07616075216792512,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "stage": "anchor_A1_8k1k",
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "concurrency": 128,
+      "num_requests": 128,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 128,
+        "completed_requests": 128,
+        "success_count": 128,
+        "strict_ok_count": 128,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 123.5130792427808,
+        "total_input_tokens": 1048576,
+        "total_output_tokens": 131072,
+        "output_tok_per_s": 1061.1993547854245,
+        "req_per_s": 1.036327494907641,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.008096308553965946,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.008096308553965946,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.0078125,
+        "ttft_p50_s": 37.91068559186533,
+        "ttft_p95_s": 64.69370504512916,
+        "ttft_p99_s": 74.23130574769341,
+        "tpot_p50_ms": 46.7816473199701,
+        "tpot_p95_ms": 47.18865226377948,
+        "tpot_p99_ms": 48.1582830895607,
+        "e2e_p50_s": 85.84765107394196,
+        "e2e_p95_s": 112.80420134533196,
+        "errors_sample": []
+      }
+    },
+    {
+      "stage": "anchor_A1_8k1k",
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "concurrency": 256,
+      "num_requests": 256,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 256,
+        "completed_requests": 256,
+        "success_count": 256,
+        "strict_ok_count": 256,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 181.3963273097761,
+        "total_input_tokens": 2097152,
+        "total_output_tokens": 262144,
+        "output_tok_per_s": 1445.1450251929778,
+        "req_per_s": 1.4112744386650173,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.04410232620828179,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.04410232620828179,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.03125,
+        "ttft_p50_s": 59.55876407632604,
+        "ttft_p95_s": 119.19970807805657,
+        "ttft_p99_s": 129.48674322073347,
+        "tpot_p50_ms": 50.36686475999573,
+        "tpot_p95_ms": 53.661431916825514,
+        "tpot_p99_ms": 53.943929108149234,
+        "e2e_p50_s": 113.78897798107937,
+        "e2e_p95_s": 166.16804727818817,
+        "errors_sample": []
+      }
+    },
+    {
+      "stage": "anchor_A4_16k1k",
+      "input_tokens": 16384,
+      "output_tokens": 1024,
+      "concurrency": 128,
+      "num_requests": 128,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 128,
+        "completed_requests": 128,
+        "success_count": 128,
+        "strict_ok_count": 128,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 180.32830636715516,
+        "total_input_tokens": 2097152,
+        "total_output_tokens": 131072,
+        "output_tok_per_s": 726.8520546803812,
+        "req_per_s": 0.7098164596488098,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.0,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.0,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.0,
+        "ttft_p50_s": 62.90197223704308,
+        "ttft_p95_s": 114.74085533691104,
+        "ttft_p99_s": 127.7075573292561,
+        "tpot_p50_ms": 46.372742729875114,
+        "tpot_p95_ms": 46.82710647268015,
+        "tpot_p99_ms": 47.66533598890993,
+        "e2e_p50_s": 110.67744658654556,
+        "e2e_p95_s": 161.33388516500128,
+        "errors_sample": []
+      }
+    },
+    {
+      "stage": "anchor_A5_4k4k",
+      "input_tokens": 4096,
+      "output_tokens": 4096,
+      "concurrency": 128,
+      "num_requests": 128,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 128,
+        "completed_requests": 128,
+        "success_count": 128,
+        "strict_ok_count": 128,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 352.5778611623682,
+        "total_input_tokens": 524288,
+        "total_output_tokens": 524288,
+        "output_tok_per_s": 1487.0133883946737,
+        "req_per_s": 0.3630403780260434,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.0,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.005672505906656928,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.0,
+        "ttft_p50_s": 16.92553088744171,
+        "ttft_p95_s": 33.14096559004391,
+        "ttft_p99_s": 40.487529297075234,
+        "tpot_p50_ms": 80.2713321793656,
+        "tpot_p95_ms": 82.23933628349201,
+        "tpot_p99_ms": 82.69989289397259,
+        "e2e_p50_s": 347.93369213701226,
+        "e2e_p95_s": 352.14398579171393,
+        "errors_sample": []
+      }
+    },
+    {
+      "stage": "rate_A1_8k1k_steady_qps1",
+      "mode": "rate_sweep",
+      "workload_name": "A1_8k1k_steady",
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "target_qps": 1.0,
+      "achieved_qps": 0.8412,
+      "dispatch_window_s": 205.814,
+      "effective_arrival_qps": 1.0641,
+      "drain_dominated": false,
+      "steady_state_qualified": true,
+      "steady_goodput_8s_50ms_req_per_s": 0.8803,
+      "steady_goodput_2s_50ms_req_per_s": 0.0,
+      "arrival_pattern": "poisson",
+      "concurrency": 256,
+      "num_requests": 220,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 220,
+        "completed_requests": 220,
+        "success_count": 220,
+        "strict_ok_count": 220,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 261.5239803651348,
+        "total_input_tokens": 1802240,
+        "total_output_tokens": 225280,
+        "output_tok_per_s": 861.4124015911214,
+        "req_per_s": 0.8412230484288294,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.6959208855183953,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.6959208855183953,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.8272727272727273,
+        "ttft_p50_s": 5.915564272552729,
+        "ttft_p95_s": 9.7593147438718,
+        "ttft_p99_s": 11.42883216403425,
+        "tpot_p50_ms": 47.375532351925834,
+        "tpot_p95_ms": 48.016007414305236,
+        "tpot_p99_ms": 48.04016543030174,
+        "e2e_p50_s": 53.84193676710129,
+        "e2e_p95_s": 57.23865830870345,
+        "errors_sample": [],
+        "dispatch_window_s": 205.814,
+        "effective_arrival_qps": 1.0641,
+        "drain_dominated": false,
+        "steady_state_qualified": true,
+        "steady_goodput_8s_50ms_req_per_s": 0.8803,
+        "steady_goodput_2s_50ms_req_per_s": 0.0,
+        "sustained_sla_8s_50ms_90pct": false,
+        "sustained_sla_2s_50ms_90pct": false
+      }
+    },
+    {
+      "stage": "rate_A1_8k1k_steady_qps1p5",
+      "mode": "rate_sweep",
+      "workload_name": "A1_8k1k_steady",
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "target_qps": 1.5,
+      "achieved_qps": 1.2506,
+      "dispatch_window_s": 202.126,
+      "effective_arrival_qps": 1.6277,
+      "drain_dominated": false,
+      "steady_state_qualified": true,
+      "steady_goodput_8s_50ms_req_per_s": 0.8533,
+      "steady_goodput_2s_50ms_req_per_s": 0.0,
+      "arrival_pattern": "poisson",
+      "concurrency": 256,
+      "num_requests": 330,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 330,
+        "completed_requests": 330,
+        "success_count": 330,
+        "strict_ok_count": 330,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 263.86976764397696,
+        "total_input_tokens": 2703360,
+        "total_output_tokens": 337920,
+        "output_tok_per_s": 1280.631741245683,
+        "req_per_s": 1.2506169348102374,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.6556264537035487,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.6556264537035487,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.5242424242424243,
+        "ttft_p50_s": 7.4791649910621345,
+        "ttft_p95_s": 17.23380909464322,
+        "ttft_p99_s": 19.7053986534383,
+        "tpot_p50_ms": 46.84856341981519,
+        "tpot_p95_ms": 48.47987680882579,
+        "tpot_p99_ms": 48.50216913006959,
+        "e2e_p50_s": 55.70343108684756,
+        "e2e_p95_s": 65.12207596739754,
+        "errors_sample": [],
+        "dispatch_window_s": 202.126,
+        "effective_arrival_qps": 1.6277,
+        "drain_dominated": false,
+        "steady_state_qualified": true,
+        "steady_goodput_8s_50ms_req_per_s": 0.8533,
+        "steady_goodput_2s_50ms_req_per_s": 0.0,
+        "sustained_sla_8s_50ms_90pct": false,
+        "sustained_sla_2s_50ms_90pct": false
+      }
+    },
+    {
+      "stage": "rate_A4_16k1k_qps_qps0p5",
+      "mode": "rate_sweep",
+      "workload_name": "A4_16k1k_qps",
+      "input_tokens": 16384,
+      "output_tokens": 1024,
+      "target_qps": 0.5,
+      "achieved_qps": 0.247,
+      "dispatch_window_s": 69.432,
+      "effective_arrival_qps": 0.4465,
+      "drain_dominated": false,
+      "steady_state_qualified": false,
+      "steady_goodput_8s_50ms_req_per_s": 0.2232,
+      "steady_goodput_2s_50ms_req_per_s": 0.0,
+      "arrival_pattern": "poisson",
+      "concurrency": 64,
+      "num_requests": 32,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 32,
+        "completed_requests": 32,
+        "success_count": 32,
+        "strict_ok_count": 32,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 129.57896174816415,
+        "total_input_tokens": 524288,
+        "total_output_tokens": 32768,
+        "output_tok_per_s": 252.88055682746085,
+        "req_per_s": 0.24695366877681724,
+        "goodput_2s_100ms_req_per_s": 0.0,
+        "goodput_2s_50ms_req_per_s": 0.0,
+        "goodput_8s_50ms_req_per_s": 0.12347683438840862,
+        "goodput_2s_80ms_req_per_s": 0.0,
+        "goodput_8s_80ms_req_per_s": 0.12347683438840862,
+        "sla_pass_rate_2s_50ms": 0.0,
+        "sla_pass_rate_8s_50ms": 0.5,
+        "ttft_p50_s": 8.741446828935295,
+        "ttft_p95_s": 18.541575406352056,
+        "ttft_p99_s": 19.893823194573635,
+        "tpot_p50_ms": 46.45262082550722,
+        "tpot_p95_ms": 46.86058305728751,
+        "tpot_p99_ms": 46.870888394771555,
+        "e2e_p50_s": 55.879719430347905,
+        "e2e_p95_s": 64.95603821305558,
+        "errors_sample": [],
+        "dispatch_window_s": 69.432,
+        "effective_arrival_qps": 0.4465,
+        "drain_dominated": false,
+        "steady_state_qualified": false,
+        "steady_goodput_8s_50ms_req_per_s": 0.2232,
+        "steady_goodput_2s_50ms_req_per_s": 0.0,
+        "sustained_sla_8s_50ms_90pct": false,
+        "sustained_sla_2s_50ms_90pct": false
+      }
+    },
+    {
+      "stage": "rate_A5_4k4k_qps_qps0p5",
+      "mode": "rate_sweep",
+      "workload_name": "A5_4k4k_qps",
+      "input_tokens": 4096,
+      "output_tokens": 4096,
+      "target_qps": 0.5,
+      "achieved_qps": 0.1392,
+      "dispatch_window_s": 37.783,
+      "effective_arrival_qps": 0.8205,
+      "drain_dominated": true,
+      "steady_state_qualified": false,
+      "steady_goodput_8s_50ms_req_per_s": 0.8205,
+      "steady_goodput_2s_50ms_req_per_s": 0.6666,
+      "arrival_pattern": "poisson",
+      "concurrency": 64,
+      "num_requests": 32,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 32,
+        "completed_requests": 32,
+        "success_count": 32,
+        "strict_ok_count": 32,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 229.93186265416443,
+        "total_input_tokens": 131072,
+        "total_output_tokens": 131072,
+        "output_tok_per_s": 570.0471369517959,
+        "req_per_s": 0.13917166429487204,
+        "goodput_2s_100ms_req_per_s": 0.11307697723958354,
+        "goodput_2s_50ms_req_per_s": 0.11307697723958354,
+        "goodput_8s_50ms_req_per_s": 0.13917166429487204,
+        "goodput_2s_80ms_req_per_s": 0.11307697723958354,
+        "goodput_8s_80ms_req_per_s": 0.13917166429487204,
+        "sla_pass_rate_2s_50ms": 0.8125,
+        "sla_pass_rate_8s_50ms": 1.0,
+        "ttft_p50_s": 1.824119936907664,
+        "ttft_p95_s": 3.893712037731893,
+        "ttft_p99_s": 4.86168670996558,
+        "tpot_p50_ms": 46.60375713562918,
+        "tpot_p95_ms": 46.711306112371524,
+        "tpot_p99_ms": 46.73069420019994,
+        "e2e_p50_s": 192.9185877055861,
+        "e2e_p95_s": 194.84523296700792,
+        "errors_sample": [],
+        "dispatch_window_s": 37.783,
+        "effective_arrival_qps": 0.8205,
+        "drain_dominated": true,
+        "steady_state_qualified": false,
+        "steady_goodput_8s_50ms_req_per_s": 0.8205,
+        "steady_goodput_2s_50ms_req_per_s": 0.6666,
+        "sustained_sla_8s_50ms_90pct": true,
+        "sustained_sla_2s_50ms_90pct": false
+      }
+    },
+    {
+      "stage": "rate_A5_4k4k_qps_qps0p75",
+      "mode": "rate_sweep",
+      "workload_name": "A5_4k4k_qps",
+      "input_tokens": 4096,
+      "output_tokens": 4096,
+      "target_qps": 0.75,
+      "achieved_qps": 0.1849,
+      "dispatch_window_s": 65.671,
+      "effective_arrival_qps": 0.7157,
+      "drain_dominated": true,
+      "steady_state_qualified": false,
+      "steady_goodput_8s_50ms_req_per_s": 0.7157,
+      "steady_goodput_2s_50ms_req_per_s": 0.4622,
+      "arrival_pattern": "poisson",
+      "concurrency": 96,
+      "num_requests": 48,
+      "corpus_mode": "calibrated",
+      "stats": {
+        "total_requests": 48,
+        "completed_requests": 48,
+        "success_count": 48,
+        "strict_ok_count": 48,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 259.5858050021343,
+        "total_input_tokens": 196608,
+        "total_output_tokens": 196608,
+        "output_tok_per_s": 757.3911832289269,
+        "req_per_s": 0.18490995684299974,
+        "goodput_2s_100ms_req_per_s": 0.11942101379443734,
+        "goodput_2s_50ms_req_per_s": 0.11942101379443734,
+        "goodput_8s_50ms_req_per_s": 0.18490995684299974,
+        "goodput_2s_80ms_req_per_s": 0.11942101379443734,
+        "goodput_8s_80ms_req_per_s": 0.18490995684299974,
+        "sla_pass_rate_2s_50ms": 0.6458333333333334,
+        "sla_pass_rate_8s_50ms": 1.0,
+        "ttft_p50_s": 1.8393513085320592,
+        "ttft_p95_s": 3.5275397005025297,
+        "ttft_p99_s": 4.753098199078814,
+        "tpot_p50_ms": 46.9880115202718,
+        "tpot_p95_ms": 47.17004377242537,
+        "tpot_p99_ms": 47.213375728066794,
+        "e2e_p50_s": 194.89542730152607,
+        "e2e_p95_s": 196.53033854332753,
+        "errors_sample": [],
+        "dispatch_window_s": 65.671,
+        "effective_arrival_qps": 0.7157,
+        "drain_dominated": true,
+        "steady_state_qualified": false,
+        "steady_goodput_8s_50ms_req_per_s": 0.7157,
+        "steady_goodput_2s_50ms_req_per_s": 0.4622,
+        "sustained_sla_8s_50ms_90pct": true,
+        "sustained_sla_2s_50ms_90pct": false
+      }
+    },
+    {
+      "stage": "agentx_replay",
+      "workload_header": {
+        "schema": "dynamo.agentic_mooncake",
+        "version": 2,
+        "block_size": 64,
+        "hash_id_scope": "local",
+        "source": {
+          "format": "weka",
+          "digest": "bb6032fd8fe0ccf80d8f23945d33b4026757c39a55824a33ec98c89d8eedb220"
+        }
+      },
+      "target_requests": 409,
+      "completed_requests": 409,
+      "hard_timed_out": false,
+      "censored": false,
+      "stats": {
+        "total_requests": 409,
+        "completed_requests": 409,
+        "success_count": 409,
+        "strict_ok_count": 409,
+        "truncated_count": 0,
+        "empty_output_count": 0,
+        "error_count": 0,
+        "success_rate": 1.0,
+        "strict_ok_rate": 1.0,
+        "wall_seconds": 2251.5114727099426,
+        "total_input_tokens": 12509504,
+        "total_output_tokens": 194545,
+        "output_tok_per_s": 86.40639959335566,
+        "req_per_s": 0.18165574768656334,
+        "goodput_2s_100ms_req_per_s": 0.035975832671422084,
+        "goodput_2s_50ms_req_per_s": 0.035975832671422084,
+        "goodput_8s_50ms_req_per_s": 0.052853383801225035,
+        "goodput_2s_80ms_req_per_s": 0.035975832671422084,
+        "goodput_8s_80ms_req_per_s": 0.052853383801225035,
+        "sla_pass_rate_2s_50ms": 0.1980440097799511,
+        "sla_pass_rate_8s_50ms": 0.29095354523227385,
+        "ttft_p50_s": 14.60630524205044,
+        "ttft_p95_s": 26.309687651228156,
+        "ttft_p99_s": 33.944089498333675,
+        "tpot_p50_ms": 46.29572844490982,
+        "tpot_p95_ms": 46.96061686389216,
+        "tpot_p99_ms": 47.81015311382019,
+        "e2e_p50_s": 25.06574761774391,
+        "e2e_p95_s": 82.75908714719115,
+        "errors_sample": []
+      },
+      "metrics_before": {
+        "p1": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2688.0,
+              "sum": 13078.54197515361
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2688.0,
+              "sum": 3248.02116643358
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p2": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2368.0,
+              "sum": 11321.892487727571
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2368.0,
+              "sum": 2729.73035982484
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode": {
+          "stages": {
+            "decode_transferred": {
+              "count": 2624.0,
+              "sum": 65402.84255027771
+            },
+            "decode_waiting": {
+              "count": 2624.0,
+              "sum": 1.1626978158019483
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p3": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2640.0,
+              "sum": 12863.453215228394
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2640.0,
+              "sum": 3218.48318958655
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p4": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2656.0,
+              "sum": 12237.391199336387
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2656.0,
+              "sum": 2985.554402427282
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p5": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2672.0,
+              "sum": 13224.89769315673
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2672.0,
+              "sum": 3384.4341547694057
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p6": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2528.0,
+              "sum": 12394.54352572374
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2528.0,
+              "sum": 3131.368005156517
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p7": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2464.0,
+              "sum": 11779.113421177957
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2464.0,
+              "sum": 3019.418125758413
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p8": {
+          "stages": {
+            "prefill_forward": {
+              "count": 2912.0,
+              "sum": 14124.312529785093
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 2912.0,
+              "sum": 3733.794069958385
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode1": {
+          "stages": {
+            "decode_transferred": {
+              "count": 2624.0,
+              "sum": 61340.51384788286
+            },
+            "decode_waiting": {
+              "count": 2624.0,
+              "sum": 1.014674645382911
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        }
+      },
+      "metrics_after": {
+        "p1": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3648.0,
+              "sum": 23056.44653534144
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3648.0,
+              "sum": 3257.6105608171783
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p2": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3200.0,
+              "sum": 19789.038678475656
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3200.0,
+              "sum": 2737.9363317913376
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode": {
+          "stages": {
+            "decode_transferred": {
+              "count": 3440.0,
+              "sum": 75956.89311872702
+            },
+            "decode_waiting": {
+              "count": 3440.0,
+              "sum": 1.504973778501153
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p3": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3328.0,
+              "sum": 19243.915130528156
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3328.0,
+              "sum": 3285.381122765597
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p4": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3600.0,
+              "sum": 21854.32223390788
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3600.0,
+              "sum": 2995.0717529393733
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p5": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3344.0,
+              "sum": 19450.271685593296
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3344.0,
+              "sum": 3418.092861024663
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p6": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3360.0,
+              "sum": 21816.27091795951
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3360.0,
+              "sum": 3140.184849007055
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p7": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3360.0,
+              "sum": 20721.671456866432
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3360.0,
+              "sum": 3028.733691404108
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "p8": {
+          "stages": {
+            "prefill_forward": {
+              "count": 3632.0,
+              "sum": 18624.36849475
+            },
+            "prefill_transfer_kv_cache": {
+              "count": 3632.0,
+              "sum": 3739.531261128839
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        },
+        "decode1": {
+          "stages": {
+            "decode_transferred": {
+              "count": 3440.0,
+              "sum": 71749.44560410269
+            },
+            "decode_waiting": {
+              "count": 3440.0,
+              "sum": 1.331621936056763
+            }
+          },
+          "gauges": {
+            "sglang:num_running_reqs": 0.0,
+            "sglang:num_queue_reqs": 0.0,
+            "sglang:gen_throughput": 0.0,
+            "sglang:token_usage": 0.0,
+            "sglang:num_prefill_inflight_queue_reqs": 0.0,
+            "sglang:num_decode_transfer_queue_reqs": 0.0
+          }
+        }
+      }
+    }
+  ],
+  "poller": {
+    "samples": 633,
+    "errors": 0
+  }
+}
